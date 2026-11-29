@@ -29,6 +29,8 @@ test("the demo cleanup raises the player from level 1 to 13", () => {
     inventory: { ...DEFAULT_PLAYER.inventory, potion: 1 },
     highestFloor: 1,
     gold: 1661,
+    ownedCharacterIds: [...DEFAULT_PLAYER.ownedCharacterIds],
+    partyIds: [...DEFAULT_PLAYER.partyIds],
   });
 });
 
@@ -57,7 +59,11 @@ test("cleaning changes the reachable dungeon floor", () => {
 test("item draw covers every item from the first to the last", () => {
   assert.equal(drawItem(() => 0), "herb");
   assert.equal(drawItem(() => 0.999), ITEM_IDS[ITEM_IDS.length - 1]);
-  assert.equal(new Set(ITEM_IDS.map((_, i) => drawItem(() => (i + 0.5) / ITEM_IDS.length))).size, ITEM_IDS.length);
+  assert.equal(
+    new Set(ITEM_IDS.map((_, i) => drawItem(() => (i + 0.5) / ITEM_IDS.length)))
+      .size,
+    ITEM_IDS.length,
+  );
 });
 
 test("buying an item spends gold and adds it to the inventory", () => {

@@ -1,4 +1,10 @@
-import { ITEM_IDS, SKILLS, SKILL_IDS, type ItemId } from "./game.ts";
+import {
+  CHARACTERS,
+  CHARACTER_IDS,
+  type CharacterDefinition,
+  type CharacterId,
+} from "./data/characters.ts";
+import { ITEM_IDS, SKILLS, SKILL_IDS, type ItemId, type SkillId } from "./game.ts";
 
 export type DetectionLevel = "lv1" | "lv2" | "lv3" | "lv4";
 
@@ -14,6 +20,8 @@ export type PlayerState = {
   inventory: Record<ItemId, number>;
   highestFloor: number;
   gold: number;
+  ownedCharacterIds: CharacterId[];
+  partyIds: CharacterId[];
 };
 
 export type QuestReward = {
@@ -48,6 +56,9 @@ export const DEFAULT_PLAYER: PlayerState = {
   inventory: emptyInventory(),
   highestFloor: 1,
   gold: 1661,
+  // 開発・テストフェーズは全キャラクター解放済み（完成後に ["hero"] へ変更）
+  ownedCharacterIds: [...CHARACTER_IDS],
+  partyIds: ["hero"],
 };
 
 export const EXP_BY_LEVEL: Record<DetectionLevel, number> = {
@@ -79,6 +90,8 @@ export function applyQuestReward(
     exp: current.exp + earnedExp,
     unlockedSkills: [...current.unlockedSkills],
     inventory: { ...current.inventory },
+    ownedCharacterIds: [...current.ownedCharacterIds],
+    partyIds: [...current.partyIds],
   };
   const unlockedSkills: string[] = [];
   let levelsGained = 0;
@@ -93,7 +106,9 @@ export function applyQuestReward(
     player.expToNext += 12;
     levelsGained += 1;
 
-    for (const [skill, unlockLevel] of SKILL_IDS.map((id) => [id, SKILLS[id].unlockLevel] as const)) {
+    for (const [skill, unlockLevel] of SKILL_IDS.map(
+      (id) => [id, SKILLS[id].unlockLevel] as const,
+    )) {
       if (
         player.level >= unlockLevel &&
         !player.unlockedSkills.includes(skill)
@@ -126,11 +141,53 @@ export function buyItem(
   };
 }
 
+/**
+ * パーティ編成を更新した新しい PlayerState を返す（最大4人・最低1人）
+ */
+export function updatePartyIds(
+  current: PlayerState,
+  newPartyIds: CharacterId[],
+): PlayerState {
+  const validIds = newPartyIds
+    .filter((id) => CHARACTER_IDS.includes(id))
+    .slice(0, 4);
+
+  return {
+    ...current,
+    partyIds: validIds.length > 0 ? validIds : ["hero"],
+  };
+}
+
+/**
+ * 現在のパーティメンバーの実体データ配列を取得する
+ * （"hero" は PlayerState の最新成長ステータスと習得スキルを反映）
+ */
+export function getPartyMembers(player: PlayerState): CharacterDefinition[] {
+  return player.partyIds.map((id) => {
+    const base = CHARACTERS[id] ?? CHARACTERS.hero;
+    if (id === "hero") {
+      return {
+        ...base,
+        maxHp: player.maxHp,
+        maxMp: player.maxMp,
+        attack: player.attack,
+        defense: player.defense,
+        skills: player.unlockedSkills.filter((s): s is SkillId =>
+          SKILL_IDS.includes(s as SkillId),
+        ),
+      };
+    }
+    return base;
+  });
+}
+
 function freshPlayer(): PlayerState {
   return {
     ...DEFAULT_PLAYER,
     unlockedSkills: [],
     inventory: { ...DEFAULT_PLAYER.inventory },
+    ownedCharacterIds: [...CHARACTER_IDS],
+    partyIds: ["hero"],
   };
 }
 
@@ -148,6 +205,18 @@ export function loadPlayer(): PlayerState {
 
   try {
     const parsed = JSON.parse(saved) as Partial<PlayerState>;
+    const validOwned = Array.isArray(parsed.ownedCharacterIds)
+      ? parsed.ownedCharacterIds.filter((id): id is CharacterId =>
+          CHARACTER_IDS.includes(id),
+        )
+      : [...CHARACTER_IDS];
+
+    const validParty = Array.isArray(parsed.partyIds)
+      ? parsed.partyIds
+          .filter((id): id is CharacterId => CHARACTER_IDS.includes(id))
+          .slice(0, 4)
+      : ["hero" as CharacterId];
+
     cachedPlayer = {
       ...freshPlayer(),
       ...parsed,
@@ -158,6 +227,10 @@ export function loadPlayer(): PlayerState {
         ),
       ],
       inventory: { ...DEFAULT_PLAYER.inventory, ...parsed.inventory },
+      // 開発中は全キャラ解放を維持
+      ownedCharacterIds:
+        validOwned.length > 0 ? validOwned : [...CHARACTER_IDS],
+      partyIds: validParty.length > 0 ? validParty : ["hero"],
     };
   } catch {
     cachedPlayer = freshPlayer();
