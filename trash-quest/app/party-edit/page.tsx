@@ -3,143 +3,93 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 
-// キャラクターデータの型定義
-export type Character = {
-  id: string;
-  name: string;
-  role: string;
-  image: string;
-  hp: number;
-  maxHp: number;
-  mp: number;
-  maxMp: number;
-  atk: number;
-  spells: { name: string; desc: string }[];
-};
-
-// 所持キャラクターのマスターデータ（今後ガチャ等で増える想定）
-const ALL_CHARACTERS: Character[] = [
-  {
-    id: "hero",
-    name: "勇者",
-    role: "戦士",
-    image: "/img/hero.png",
-    hp: 100,
-    maxHp: 100,
-    mp: 30,
-    maxMp: 30,
-    atk: 25,
-    spells: [
-      { name: "ギガスラッシュ", desc: "敵単体に雷属性の中ダメージ" },
-      { name: "ホイミ", desc: "味方単体のHPを小回復" },
-    ],
-  },
-  {
-    id: "mage",
-    name: "黒魔導士",
-    role: "魔法使い",
-    image: "/img/hero.png",
-    hp: 70,
-    maxHp: 70,
-    mp: 90,
-    maxMp: 90,
-    atk: 10,
-    spells: [
-      { name: "ファイア", desc: "敵単体に炎属性の大ダメージ" },
-      { name: "ブリザド", desc: "敵単体に氷属性の大ダメージ" },
-    ],
-  },
-  {
-    id: "healer",
-    name: "白魔導士",
-    role: "僧侶",
-    image: "/img/hero.png",
-    hp: 80,
-    maxHp: 80,
-    mp: 80,
-    maxMp: 80,
-    atk: 12,
-    spells: [
-      { name: "ヒール", desc: "味方全体のHPを中回復" },
-      { name: "プロテス", desc: "味方全体の防御力をアップ" },
-    ],
-  },
-  {
-    id: "thief",
-    name: "盗賊",
-    role: "スピード",
-    image: "/img/hero.png",
-    hp: 85,
-    maxHp: 85,
-    mp: 40,
-    maxMp: 40,
-    atk: 22,
-    spells: [
-      { name: "ぬすむ", desc: "敵からアイテムやゴールドを奪う" },
-    ],
-  },
-  {
-    id: "knight",
-    name: "重装騎士",
-    role: "タンク",
-    image: "/img/hero.png",
-    hp: 140,
-    maxHp: 140,
-    mp: 20,
-    maxMp: 20,
-    atk: 18,
-    spells: [
-      { name: "かばう", desc: "味方への攻撃を代わりに受ける" },
-    ],
-  },
-];
+import {
+  CHARACTERS,
+  type CharacterDefinition,
+  type CharacterId,
+} from "@/lib/data/characters";
+import { SKILLS, SKILL_IDS, type SkillId } from "@/lib/data/skills";
+import { savePlayer, updatePartyIds } from "@/lib/player";
+import { usePlayer } from "@/lib/use-player";
 
 export default function PartyEditPage() {
-  const [party, setParty] = useState<Character[]>([]);
-  const [selectedChar, setSelectedChar] = useState<Character | null>(null);
+  const player = usePlayer();
 
+  // 編集中の一時パーティID配列（最大4人）
+  const [draftPartyIds, setDraftPartyIds] = useState<CharacterId[]>(["hero"]);
+  // 詳細モーダル表示用のキャラクターID
+  const [selectedCharId, setSelectedCharId] = useState<CharacterId | null>(null);
+  // 通知メッセージ
+  const [toastMessage, setToastMessage] = useState<string>("");
+
+  // ストアの partyIds が読み込まれたら編集中ステートに反映
   useEffect(() => {
-    const savedParty = localStorage.getItem("player_party");
-    if (savedParty) {
-      try {
-        setParty(JSON.parse(savedParty));
-      } catch {
-        setParty([ALL_CHARACTERS[0]]);
-      }
-    } else {
-      setParty([ALL_CHARACTERS[0]]);
+    if (player.partyIds && player.partyIds.length > 0) {
+      setDraftPartyIds(player.partyIds);
     }
-  }, []);
+  }, [player.partyIds]);
 
-  const updateParty = (newParty: Character[]) => {
-    setParty(newParty);
-    localStorage.setItem("player_party", JSON.stringify(newParty));
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(""), 2200);
   };
 
-  const togglePartyMember = (char: Character) => {
-    const isAlreadyInParty = party.some((m) => m.id === char.id);
+  // 未保存の変更があるか判定
+  const hasUnsavedChanges =
+    JSON.stringify(draftPartyIds) !== JSON.stringify(player.partyIds);
+
+  // キャラクターIDから最新ステータス・スキル付きの表示用データを組み立てる
+  const getCharacterInfo = (id: CharacterId): CharacterDefinition => {
+    const base = CHARACTERS[id] ?? CHARACTERS.hero;
+    if (id === "hero") {
+      return {
+        ...base,
+        maxHp: player.maxHp,
+        maxMp: player.maxMp,
+        attack: player.attack,
+        defense: player.defense,
+        skills: player.unlockedSkills.filter((s): s is SkillId =>
+          SKILL_IDS.includes(s as SkillId),
+        ),
+      };
+    }
+    return base;
+  };
+
+  // 編集中パーティへの追加・解除（まだストアには保存しない）
+  const toggleDraftMember = (id: CharacterId) => {
+    const char = getCharacterInfo(id);
+    const isAlreadyInParty = draftPartyIds.includes(id);
+
     if (isAlreadyInParty) {
-      if (party.length <= 1) {
-        alert("パーティには最低1人のメンバーが必要です！");
+      if (draftPartyIds.length <= 1) {
+        showToast("⚠️ パーティには最低1人必要です");
         return;
       }
-      updateParty(party.filter((m) => m.id !== char.id));
+      setDraftPartyIds((prev) => prev.filter((mId) => mId !== id));
     } else {
-      if (party.length >= 4) {
-        alert("パーティは最大4人までです！先に誰かを外してください。");
+      if (draftPartyIds.length >= 4) {
+        showToast("⚠️ 最大4人までです！先に誰かを外してください");
         return;
       }
-      updateParty([...party, char]);
+      setDraftPartyIds((prev) => [...prev, id]);
     }
-    setSelectedChar(null);
   };
 
-  const partySlots: (Character | null)[] = [
-    party[0] || null,
-    party[1] || null,
-    party[2] || null,
-    party[3] || null,
-  ];
+  // 保存ボタン押下時の処理（lib/player.ts の共通ストアへ保存）
+  const handleSave = () => {
+    const updatedPlayer = updatePartyIds(player, draftPartyIds);
+    savePlayer(updatedPlayer);
+    showToast("✅ パーティ編成を保存しました！");
+  };
+
+  // 4枠分のスロット配列を作成
+  const partySlots: (CharacterDefinition | null)[] = [0, 1, 2, 3].map((idx) => {
+    const id = draftPartyIds[idx];
+    return id ? getCharacterInfo(id) : null;
+  });
+
+  const selectedChar = selectedCharId ? getCharacterInfo(selectedCharId) : null;
 
   return (
     <div style={styles.container}>
@@ -152,18 +102,25 @@ export default function PartyEditPage() {
         <div style={{ width: "70px" }}></div>
       </div>
 
+      {/* 操作フィードバック通知 */}
+      {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
+
       {/* 上部エリア：現在のパーティー枠（4人分） */}
       <div style={styles.currentPartySection}>
-        <div style={styles.sectionLabel}>現在のパーティ ({party.length} / 4)</div>
+        <div style={styles.sectionLabel}>
+          編成中のパーティ ({draftPartyIds.length} / 4)　
+          <span style={styles.hintText}>※タップで外す</span>
+        </div>
         <div style={styles.slotsGrid}>
           {partySlots.map((member, index) => (
             <div
               key={index}
               style={member ? styles.slotFilled : styles.slotEmpty}
-              onClick={() => member && setSelectedChar(member)}
+              onClick={() => member && toggleDraftMember(member.id)}
             >
               {member ? (
                 <>
+                  <div style={styles.slotIndex}>{index + 1}</div>
                   <img src={member.image} alt={member.name} style={styles.slotImage} />
                   <div style={styles.slotName}>{member.name}</div>
                 </>
@@ -175,36 +132,68 @@ export default function PartyEditPage() {
         </div>
       </div>
 
-      {/* 区切り線 */}
       <hr style={styles.divider} />
 
-      {/* 下部エリア：所持キャラクター一覧（4列グリッド） */}
+      {/* 中部エリア：所持キャラクター一覧（4列グリッド） */}
       <div style={styles.rosterSection}>
-        <div style={styles.sectionLabel}>キャラクター一覧（タップで詳細）</div>
+        <div style={styles.sectionLabel}>
+          所持キャラクター　
+          <span style={styles.hintText}>※タップで編成 / 詳細ボタンで能力確認</span>
+        </div>
         <div style={styles.rosterGrid}>
-          {ALL_CHARACTERS.map((char) => {
-            const isInParty = party.some((m) => m.id === char.id);
+          {player.ownedCharacterIds.map((id) => {
+            const char = getCharacterInfo(id);
+            const isInParty = draftPartyIds.includes(id);
             return (
               <div
-                key={char.id}
+                key={id}
                 style={{
                   ...styles.rosterCard,
                   borderColor: isInParty ? "#e6b800" : "#533483",
+                  backgroundColor: isInParty ? "#22294a" : "#16213e",
                 }}
-                onClick={() => setSelectedChar(char)}
+                onClick={() => toggleDraftMember(id)}
               >
                 {isInParty && <div style={styles.inPartyBadge}>編成中</div>}
                 <img src={char.image} alt={char.name} style={styles.rosterImage} />
                 <div style={styles.rosterName}>{char.name}</div>
+                <button
+                  type="button"
+                  style={styles.detailMiniBtn}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedCharId(id);
+                  }}
+                >
+                  詳細
+                </button>
               </div>
             );
           })}
         </div>
       </div>
 
+      {/* 下部固定フッター：保存ボタン */}
+      <div style={styles.footer}>
+        <div style={styles.unsavedNotice}>
+          {hasUnsavedChanges
+            ? "● 未保存の変更があります"
+            : "現在の編成は保存済みです"}
+        </div>
+        <button
+          type="button"
+          style={
+            hasUnsavedChanges ? styles.saveButtonActive : styles.saveButtonSaved
+          }
+          onClick={handleSave}
+        >
+          {hasUnsavedChanges ? "編成を保存する" : "保存済み"}
+        </button>
+      </div>
+
       {/* キャラクター詳細モーダル */}
       {selectedChar && (
-        <div style={styles.modalOverlay} onClick={() => setSelectedChar(null)}>
+        <div style={styles.modalOverlay} onClick={() => setSelectedCharId(null)}>
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeader}>
               <img src={selectedChar.image} alt={selectedChar.name} style={styles.modalImage} />
@@ -216,43 +205,65 @@ export default function PartyEditPage() {
 
             <div style={styles.statsBox}>
               <div style={styles.statRow}>
-                <span>HP:</span>
+                <span>HP</span>
                 <strong>{selectedChar.maxHp}</strong>
               </div>
               <div style={styles.statRow}>
-                <span>MP:</span>
+                <span>MP</span>
                 <strong>{selectedChar.maxMp}</strong>
               </div>
               <div style={styles.statRow}>
-                <span>攻撃力:</span>
-                <strong>{selectedChar.atk}</strong>
+                <span>攻撃</span>
+                <strong>{selectedChar.attack}</strong>
+              </div>
+              <div style={styles.statRow}>
+                <span>防御</span>
+                <strong>{selectedChar.defense}</strong>
               </div>
             </div>
 
             <div style={styles.spellsBox}>
               <div style={styles.spellsTitle}>✨ 保有魔法・スキル</div>
-              {selectedChar.spells.map((spell, idx) => (
-                <div key={idx} style={styles.spellItem}>
-                  <div style={styles.spellName}>▶ {spell.name}</div>
-                  <div style={styles.spellDesc}>{spell.desc}</div>
-                </div>
-              ))}
+              {selectedChar.skills.length > 0 ? (
+                selectedChar.skills.map((skillId) => {
+                  const skill = SKILLS[skillId];
+                  if (!skill) return null;
+                  return (
+                    <div key={skillId} style={styles.spellItem}>
+                      <div style={styles.spellName}>
+                        {skill.icon} {skill.name}（消費MP: {skill.mpCost}）
+                      </div>
+                      <div style={styles.spellDesc}>{skill.description}</div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div style={styles.spellDesc}>まだ魔法を覚えていません</div>
+              )}
             </div>
 
             <div style={styles.modalActions}>
               <button
+                type="button"
                 style={
-                  party.some((m) => m.id === selectedChar.id)
+                  draftPartyIds.includes(selectedChar.id)
                     ? styles.removeButton
                     : styles.addButton
                 }
-                onClick={() => togglePartyMember(selectedChar)}
+                onClick={() => {
+                  toggleDraftMember(selectedChar.id);
+                  setSelectedCharId(null);
+                }}
               >
-                {party.some((m) => m.id === selectedChar.id)
+                {draftPartyIds.includes(selectedChar.id)
                   ? "パーティから外す"
                   : "パーティに入れる"}
               </button>
-              <button style={styles.closeButton} onClick={() => setSelectedChar(null)}>
+              <button
+                type="button"
+                style={styles.closeButton}
+                onClick={() => setSelectedCharId(null)}
+              >
                 閉じる
               </button>
             </div>
@@ -263,7 +274,6 @@ export default function PartyEditPage() {
   );
 }
 
-// スタイル定義
 const styles = {
   container: {
     position: "relative" as const,
@@ -301,14 +311,34 @@ const styles = {
     fontWeight: "bold",
     color: "#e94560",
   },
+  toast: {
+    position: "absolute" as const,
+    top: "68px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    backgroundColor: "rgba(0, 0, 0, 0.9)",
+    color: "#ffe066",
+    border: "1px solid #e6b800",
+    padding: "6px 14px",
+    borderRadius: "20px",
+    fontSize: "12px",
+    fontWeight: "bold",
+    zIndex: 50,
+    whiteSpace: "nowrap" as const,
+  },
   currentPartySection: {
     padding: "16px 16px 8px",
   },
   sectionLabel: {
     fontSize: "13px",
     fontWeight: "bold",
-    color: "#ccc",
+    color: "#eee",
     marginBottom: "10px",
+  },
+  hintText: {
+    fontSize: "11px",
+    color: "#aaa",
+    fontWeight: "normal",
   },
   slotsGrid: {
     display: "grid",
@@ -316,6 +346,7 @@ const styles = {
     gap: "8px",
   },
   slotFilled: {
+    position: "relative" as const,
     backgroundColor: "#0f3460",
     border: "2px solid #e6b800",
     borderRadius: "8px",
@@ -326,6 +357,14 @@ const styles = {
     justifyContent: "center",
     height: "96px",
     cursor: "pointer",
+  },
+  slotIndex: {
+    position: "absolute" as const,
+    top: "4px",
+    left: "6px",
+    fontSize: "10px",
+    fontWeight: "bold",
+    color: "#e6b800",
   },
   slotEmpty: {
     backgroundColor: "rgba(255,255,255,0.05)",
@@ -363,7 +402,7 @@ const styles = {
   },
   rosterSection: {
     flex: 1,
-    padding: "0 16px 20px",
+    padding: "0 16px 16px",
     overflowY: "auto" as const,
   },
   rosterGrid: {
@@ -373,10 +412,9 @@ const styles = {
   },
   rosterCard: {
     position: "relative" as const,
-    backgroundColor: "#16213e",
     border: "2px solid #533483",
     borderRadius: "8px",
-    padding: "8px 4px",
+    padding: "8px 4px 6px",
     display: "flex",
     flexDirection: "column" as const,
     alignItems: "center",
@@ -394,8 +432,8 @@ const styles = {
     borderRadius: "4px",
   },
   rosterImage: {
-    width: "44px",
-    height: "44px",
+    width: "42px",
+    height: "42px",
     objectFit: "contain" as const,
     imageRendering: "pixelated" as const,
     marginBottom: "4px",
@@ -404,6 +442,53 @@ const styles = {
     fontSize: "11px",
     fontWeight: "bold",
     textAlign: "center" as const,
+    marginBottom: "4px",
+  },
+  detailMiniBtn: {
+    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    color: "#fff",
+    border: "1px solid rgba(255, 255, 255, 0.4)",
+    borderRadius: "4px",
+    fontSize: "10px",
+    padding: "2px 8px",
+    cursor: "pointer",
+  },
+  footer: {
+    padding: "12px 16px 20px",
+    backgroundColor: "#16213e",
+    borderTop: "2px solid #533483",
+    display: "flex",
+    flexDirection: "column" as const,
+    alignItems: "center",
+    gap: "8px",
+  },
+  unsavedNotice: {
+    fontSize: "12px",
+    color: "#ffe066",
+    fontWeight: "bold",
+  },
+  saveButtonActive: {
+    width: "100%",
+    padding: "14px",
+    backgroundColor: "#e6b800",
+    color: "#111",
+    border: "2px solid #fff",
+    borderRadius: "10px",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer",
+    boxShadow: "0 4px 12px rgba(230, 184, 0, 0.4)",
+  },
+  saveButtonSaved: {
+    width: "100%",
+    padding: "14px",
+    backgroundColor: "#2e3654",
+    color: "#aaa",
+    border: "2px solid #533483",
+    borderRadius: "10px",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer",
   },
   modalOverlay: {
     position: "fixed" as const,
