@@ -17,12 +17,17 @@ export default function HomePage() {
       {/* 背景画像 */}
       <img src="/img/background-home.png" alt="背景" style={styles.background} />
 
-      {/* ヘッダー部分（タイトルロゴ ＆ ゴールド ＆ メニュー） */}
+      {/* ヘッダー部分（タイトルロゴ ＆ 編成ボタン ＆ ゴールド） */}
       <div style={styles.header}>
         <img src="/img/title.png" alt="Trash Quest" style={styles.logo} />
-        <div style={styles.goldContainer}>
-          <img src="/img/gold.png" alt="ゴールド" style={styles.goldIcon} />
-          <span style={styles.goldText}>{player.gold}</span>
+        <div style={styles.headerRight}>
+          <Link href="/party-edit" style={styles.partyEditButton}>
+            編成
+          </Link>
+          <div style={styles.goldContainer}>
+            <img src="/img/gold.png" alt="ゴールド" style={styles.goldIcon} />
+            <span style={styles.goldText}>{player.gold}</span>
+          </div>
         </div>
       </div>
 
@@ -170,6 +175,22 @@ const styles = {
   logo: {
     width: "130px",
     objectFit: "contain" as const,
+  },
+  headerRight: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+  },
+  partyEditButton: {
+    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    color: "#ffe066",
+    border: "1px solid #d4af37",
+    borderRadius: "20px",
+    padding: "5px 12px",
+    fontSize: "13px",
+    fontWeight: "bold",
+    textDecoration: "none",
+    boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
   },
   goldContainer: {
     display: "flex",
@@ -416,10 +437,10 @@ const styles = {
     boxShadow: "0 9px 19px rgba(0,0,0,0.52)",
   },
   rpgMenuImage: {
-  width: "100%",
-  height: "100%",
-  objectFit: "contain" as const,
-  transform: "translateY(-30px)",
+    width: "100%",
+    height: "100%",
+    objectFit: "contain" as const,
+    transform: "translateY(-30px)",
   },
   rpgShopImage: {
     width: "60%",
