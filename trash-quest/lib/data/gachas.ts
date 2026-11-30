@@ -41,8 +41,8 @@ export const GACHAS: GachaDefinition[] = [
     title: "属性魔導士ピックアップ",
     subtitle: "黒魔導士・白魔導士の排出確率が超UP！",
     endDate: "12/15 11:59まで",
-    singleCost: 300,
-    multiCost: 2700,
+    singleCost: 1,
+    multiCost: 1,
     bannerImage: "/img/gacha/gachabanner-1.png",
     featuredCharacterIds: ["mage", "healer"],
     pool: [

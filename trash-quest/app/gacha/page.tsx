@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CHARACTERS, type CharacterId } from "@/lib/data/characters";
 import {
@@ -17,21 +17,45 @@ import {
 } from "@/lib/player";
 import { usePlayer } from "@/lib/use-player";
 
+type SummonStage = "idle" | "shaking" | "opening";
+
 export default function GachaPage() {
   const player = usePlayer();
 
   const [ratesModalGacha, setRatesModalGacha] =
     useState<GachaDefinition | null>(null);
   const [detailCharId, setDetailCharId] = useState<CharacterId | null>(null);
+
+  // 召喚演出と結果表示用のステート
+  const [summonStage, setSummonStage] = useState<SummonStage>("idle");
+  const [pendingResults, setPendingResults] = useState<GachaPullItem[] | null>(
+    null,
+  );
   const [pullResults, setPullResults] = useState<GachaPullItem[] | null>(null);
   const [toastMessage, setToastMessage] = useState("");
+  const timersRef = useRef<number[]>([]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(""), 2200);
+    window.setTimeout(() => setToastMessage(""), 2200);
+  };
+
+  const clearSummonTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  };
+
+  // 演出をスキップして即結果を表示する
+  const finishSummonAnimation = (results: GachaPullItem[]) => {
+    clearSummonTimers();
+    setSummonStage("idle");
+    setPendingResults(null);
+    setPullResults(results);
   };
 
   const handlePull = (gacha: GachaDefinition, count: 1 | 10) => {
+    if (summonStage !== "idle") return;
+
     const cost = count === 1 ? gacha.singleCost : gacha.multiCost;
     if (player.gold < cost) {
       showToast(`⚠️ ゴールドが足りません（必要: ${cost}G）`);
@@ -41,14 +65,77 @@ export default function GachaPage() {
     const outcome = drawGacha(player, gacha.id, count);
     if (!outcome) return;
 
+    // データは先に確定して保存
     savePlayer(outcome.player);
-    setPullResults(outcome.results);
+    setPendingResults(outcome.results);
+
+    // 演出スタート：1. 宝箱が揺れる
+    setSummonStage("shaking");
+
+    // 2. 1.1秒後に宝箱がパカッと開く
+    const openTimer = window.setTimeout(() => {
+      setSummonStage("opening");
+    }, 1100);
+
+    // 3. 1.8秒後に結果モーダルを表示
+    const resultTimer = window.setTimeout(() => {
+      finishSummonAnimation(outcome.results);
+    }, 1800);
+
+    timersRef.current = [openTimer, resultTimer];
   };
 
   const detailChar = detailCharId ? CHARACTERS[detailCharId] : null;
+  const hasNewCharacter = pendingResults?.some((r) => r.isNew) ?? false;
 
   return (
     <div style={styles.container}>
+      {/* アニメーション定義 */}
+      <style>{`
+        @keyframes chestShake {
+          0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+          15% { transform: translate(-6px, -2px) rotate(-5deg) scale(1.03); }
+          30% { transform: translate(6px, 0) rotate(5deg) scale(1.05); }
+          45% { transform: translate(-7px, -3px) rotate(-6deg) scale(1.06); }
+          60% { transform: translate(7px, 0) rotate(6deg) scale(1.08); }
+          75% { transform: translate(-5px, -2px) rotate(-4deg) scale(1.09); }
+          90% { transform: translate(5px, 0) rotate(4deg) scale(1.1); }
+        }
+        @keyframes chestPop {
+          0% { transform: scale(0.85); filter: brightness(2.5); }
+          50% { transform: scale(1.2); filter: brightness(1.4); }
+          100% { transform: scale(1.05); filter: brightness(1); }
+        }
+        @keyframes ringSpin {
+          0% { transform: rotate(0deg) scale(0.95); }
+          50% { transform: rotate(180deg) scale(1.05); }
+          100% { transform: rotate(360deg) scale(0.95); }
+        }
+        @keyframes flashFade {
+          0% { opacity: 0.95; }
+          100% { opacity: 0; }
+        }
+        @keyframes cardPopIn {
+          0% { opacity: 0; transform: scale(0.5) translateY(10px); }
+          100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .summon-chest-shake {
+          animation: chestShake 0.45s infinite ease-in-out;
+        }
+        .summon-chest-open {
+          animation: chestPop 0.45s ease-out forwards;
+        }
+        .summon-magic-ring {
+          animation: ringSpin 2.4s linear infinite;
+        }
+        .summon-flash {
+          animation: flashFade 0.55s ease-out forwards;
+        }
+        .result-card-anim {
+          animation: cardPopIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+        }
+      `}</style>
+
       {/* 上部固定ヘッダー */}
       <header style={styles.header}>
         <Link href="/home" style={styles.homeButton}>
@@ -92,7 +179,7 @@ export default function GachaPage() {
                 />
               </div>
 
-              {/* 3段目：注目キャラアイコン一覧（名前・所持数なしでスリム＆画像拡大） */}
+              {/* 3段目：注目キャラアイコン一覧 */}
               <div style={styles.featuredSection}>
                 <div style={styles.featuredLabel}>注目キャラ</div>
                 <div style={styles.featuredRow}>
@@ -153,6 +240,56 @@ export default function GachaPage() {
           );
         })}
       </div>
+
+      {/* 召喚演出オーバーレイ */}
+      {summonStage !== "idle" && pendingResults && (
+        <div
+          style={styles.summonOverlay}
+          onClick={() => finishSummonAnimation(pendingResults)}
+        >
+          {/* 開いた瞬間の白フラッシュ */}
+          {summonStage === "opening" && (
+            <div className="summon-flash" style={styles.flashLayer} />
+          )}
+
+          {/* 背後の光のオーラ＆魔法陣 */}
+          <div
+            className="summon-magic-ring"
+            style={{
+              ...styles.magicRing,
+              borderColor: hasNewCharacter ? "#ff66cc" : "#ffe066",
+              boxShadow: hasNewCharacter
+                ? "0 0 40px #ff33aa, inset 0 0 25px #00ffff"
+                : "0 0 35px #ffcc00, inset 0 0 20px #ff9900",
+            }}
+          />
+
+          {/* 宝箱スプライト */}
+          <img
+            src={
+              summonStage === "shaking"
+                ? "/img/tresure-closed.png"
+                : "/img/tresure-opened.png"
+            }
+            alt="召喚宝箱"
+            className={
+              summonStage === "shaking"
+                ? "summon-chest-shake"
+                : "summon-chest-open"
+            }
+            style={styles.summonChest}
+          />
+
+          <div style={styles.summonText}>
+            {summonStage === "shaking"
+              ? hasNewCharacter
+                ? "✨ 強い魔力を感じる…！"
+                : "召喚中…"
+              : "🎉 仲間が現れた！"}
+          </div>
+          <div style={styles.skipHint}>タップでスキップ</div>
+        </div>
+      )}
 
       {/* 提供割合モーダル */}
       {ratesModalGacha && (
@@ -265,19 +402,52 @@ export default function GachaPage() {
                 ×
               </button>
             </div>
-            <div style={styles.resultsGrid}>
+            <div
+              style={{
+                ...styles.resultsGrid,
+                gridTemplateColumns:
+                  pullResults.length === 1 ? "1fr" : "repeat(5, 1fr)",
+              }}
+            >
               {pullResults.map((item, idx) => {
                 const char = CHARACTERS[item.characterId];
+                const isSingle = pullResults.length === 1;
                 return (
-                  <div key={idx} style={styles.resultCard}>
+                  <div
+                    key={idx}
+                    className="result-card-anim"
+                    style={{
+                      ...styles.resultCard,
+                      animationDelay: `${idx * 0.05}s`,
+                      padding: isSingle ? "14px 8px" : "6px 2px",
+                    }}
+                  >
                     {item.isNew && <span style={styles.newBadge}>NEW!</span>}
                     <img
                       src={char.image}
                       alt={char.name}
-                      style={styles.resultSprite}
+                      style={{
+                        ...styles.resultSprite,
+                        width: isSingle ? "68px" : "36px",
+                        height: isSingle ? "68px" : "36px",
+                      }}
                     />
-                    <div style={styles.resultName}>{char.name}</div>
-                    <div style={styles.resultCount}>所持 {item.newCount}</div>
+                    <div
+                      style={{
+                        ...styles.resultName,
+                        fontSize: isSingle ? "14px" : "9px",
+                      }}
+                    >
+                      {char.name}
+                    </div>
+                    <div
+                      style={{
+                        ...styles.resultCount,
+                        fontSize: isSingle ? "12px" : "9px",
+                      }}
+                    >
+                      所持 {item.newCount}
+                    </div>
                   </div>
                 );
               })}
@@ -509,6 +679,54 @@ const styles = {
     height: "14px",
     objectFit: "contain" as const,
   },
+  summonOverlay: {
+    position: "fixed" as const,
+    inset: 0,
+    backgroundColor: "rgba(8, 10, 22, 0.94)",
+    display: "flex",
+    flexDirection: "column" as const,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 120,
+    cursor: "pointer",
+  },
+  flashLayer: {
+    position: "fixed" as const,
+    inset: 0,
+    backgroundColor: "#fff",
+    pointerEvents: "none" as const,
+    zIndex: 130,
+  },
+  magicRing: {
+    position: "absolute" as const,
+    width: "210px",
+    height: "210px",
+    borderRadius: "50%",
+    border: "4px dashed #ffe066",
+    pointerEvents: "none" as const,
+  },
+  summonChest: {
+    position: "relative" as const,
+    width: "130px",
+    height: "130px",
+    objectFit: "contain" as const,
+    imageRendering: "pixelated" as const,
+    zIndex: 125,
+  },
+  summonText: {
+    marginTop: "28px",
+    fontSize: "18px",
+    fontWeight: "900",
+    color: "#ffe066",
+    textShadow: "0 2px 8px rgba(0,0,0,0.9)",
+    letterSpacing: "1px",
+  },
+  skipHint: {
+    position: "absolute" as const,
+    bottom: "36px",
+    fontSize: "12px",
+    color: "#aaa",
+  },
   modalOverlay: {
     position: "fixed" as const,
     inset: 0,
@@ -622,7 +840,6 @@ const styles = {
   },
   resultsGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(5, 1fr)",
     gap: "6px",
     marginBottom: "14px",
   },
