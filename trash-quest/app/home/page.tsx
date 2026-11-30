@@ -1,23 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { evaluateAchievements } from "@/lib/achievements";
 import { ITEMS, SKILLS, SKILL_IDS, type ItemId } from "@/lib/game";
+import { savePlayer, updatePlayerName } from "@/lib/player";
 import { usePlayer } from "@/lib/use-player";
 
 export default function HomePage() {
   const player = usePlayer();
   const [statusOpen, setStatusOpen] = useState(false);
+  const [nameInput, setNameInput] = useState(player.playerName);
+
+  const claimableCount = useMemo(
+    () =>
+      evaluateAchievements(player).filter((a) => a.isCompleted && !a.isClaimed)
+        .length,
+    [player],
+  );
 
   const expPercent = `${Math.min(100, (player.exp / player.expToNext) * 100)}%`;
+
+  const handleNameSave = () => {
+    const updated = updatePlayerName(player, nameInput);
+    savePlayer(updated);
+    setNameInput(updated.playerName);
+  };
 
   return (
     <div style={styles.container}>
       {/* 背景画像 */}
       <img src="/img/background-home.png" alt="背景" style={styles.background} />
 
-      {/* ヘッダー部分（タイトルロゴ ＆ ガチャ・強化・編成ボタン ＆ ゴールド） */}
+      {/* ヘッダー部分（タイトルロゴ ＆ ガチャ・強化・実績・編成ボタン ＆ ゴールド） */}
       <div style={styles.header}>
         <img src="/img/title.png" alt="Trash Quest" style={styles.logo} />
         <div style={styles.headerRight}>
@@ -26,6 +42,12 @@ export default function HomePage() {
           </Link>
           <Link href="/enhance" style={styles.enhanceButton}>
             強化
+          </Link>
+          <Link href="/achievements" style={styles.achievementButton}>
+            実績
+            {claimableCount > 0 && (
+              <span style={styles.claimBadge}>{claimableCount}</span>
+            )}
           </Link>
           <Link href="/party-edit" style={styles.partyEditButton}>
             編成
@@ -39,24 +61,36 @@ export default function HomePage() {
 
       {/* ステータス＆キャラクター表示エリア */}
       <div style={styles.statusSection}>
+        <div style={styles.playerRankBar}>
+          <span>
+            {player.playerName}（RANK LV.{player.playerLevel}）
+          </span>
+        </div>
         <div style={styles.levelText}>LV {player.level} 勇者ユウタ</div>
         <div style={styles.expContainer}>
           <div style={styles.expBarLabel}>EXP</div>
           <div style={styles.expBarTrack}>
             <div style={{ ...styles.expBarFill, width: expPercent }} />
           </div>
-          <div style={styles.expText}>{player.exp} / {player.expToNext}</div>
+          <div style={styles.expText}>
+            {player.exp} / {player.expToNext}
+          </div>
         </div>
         <div style={styles.nextExpText}>
           NEXT LVまであと {player.expToNext - player.exp} EXP
         </div>
-        <div style={styles.floorRecord}>最高到達　第{player.highestFloor}階層</div>
+        <div style={styles.floorRecord}>
+          最高到達　第{player.highestFloor}階層
+        </div>
 
         {/* 中央の勇者キャラクター (hero.png) */}
         <button
           type="button"
           style={styles.heroWrapper}
-          onClick={() => setStatusOpen(true)}
+          onClick={() => {
+            setNameInput(player.playerName);
+            setStatusOpen(true);
+          }}
           aria-label="勇者のステータスと持ち物を見る"
         >
           <img src="/img/hero.png" alt="勇者" style={styles.heroImage} />
@@ -74,7 +108,9 @@ export default function HomePage() {
             onClick={(event) => event.stopPropagation()}
           >
             <header style={styles.modalHeader}>
-              <strong>勇者ユウタ　LV {player.level}</strong>
+              <strong>
+                {player.playerName}（RANK LV.{player.playerLevel}）
+              </strong>
               <button
                 type="button"
                 style={styles.closeButton}
@@ -85,15 +121,42 @@ export default function HomePage() {
               </button>
             </header>
 
+            <div style={styles.nameEditRow}>
+              <input
+                type="text"
+                value={nameInput}
+                maxLength={12}
+                onChange={(e) => setNameInput(e.target.value)}
+                style={styles.nameInput}
+                aria-label="プレイヤー名"
+              />
+              <button
+                type="button"
+                onClick={handleNameSave}
+                style={styles.nameSaveBtn}
+              >
+                名前変更
+              </button>
+            </div>
+
             <div style={styles.statsGrid}>
-              <span>HP <strong>{player.maxHp}</strong></span>
-              <span>MP <strong>{player.maxMp}</strong></span>
-              <span>攻撃力 <strong>{player.attack}</strong></span>
-              <span>防御力 <strong>{player.defense}</strong></span>
+              <span>
+                HP <strong>{player.maxHp}</strong>
+              </span>
+              <span>
+                MP <strong>{player.maxMp}</strong>
+              </span>
+              <span>
+                攻撃力 <strong>{player.attack}</strong>
+              </span>
+              <span>
+                防御力 <strong>{player.defense}</strong>
+              </span>
             </div>
 
             <div style={styles.skillLine}>
-              魔法　{player.unlockedSkills.length > 0
+              魔法　
+              {player.unlockedSkills.length > 0
                 ? SKILL_IDS.filter((id) => player.unlockedSkills.includes(id))
                     .map((id) => `${SKILLS[id].icon} ${SKILLS[id].name}`)
                     .join(" / ")
@@ -109,7 +172,9 @@ export default function HomePage() {
                     <img src={item.image} alt="" style={styles.inventoryIcon} />
                     <span>
                       <strong>{item.name}</strong>
-                      <small style={styles.inventoryDescription}>{item.description}</small>
+                      <small style={styles.inventoryDescription}>
+                        {item.description}
+                      </small>
                     </span>
                     <strong>×{player.inventory[itemId]}</strong>
                   </div>
@@ -130,7 +195,9 @@ export default function HomePage() {
         </Link>
 
         <Link href="/clean" style={styles.questAction}>
-          トラッシュ<br />クエスト
+          トラッシュ
+          <br />
+          クエスト
         </Link>
 
         <Link href="/rpg" style={styles.roundAction} aria-label="冒険に出る">
@@ -175,25 +242,25 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "16px 10px 0 10px",
-    gap: "4px",
+    padding: "16px 8px 0 8px",
+    gap: "3px",
   },
   logo: {
-    width: "92px",
+    width: "76px",
     objectFit: "contain" as const,
   },
   headerRight: {
     display: "flex",
     alignItems: "center",
-    gap: "4px",
+    gap: "3px",
   },
   gachaButton: {
     backgroundColor: "rgba(180, 30, 70, 0.85)",
     color: "#fff",
     border: "1px solid #ff9eb5",
     borderRadius: "20px",
-    padding: "5px 8px",
-    fontSize: "11px",
+    padding: "4px 7px",
+    fontSize: "10px",
     fontWeight: "bold",
     textDecoration: "none",
     boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
@@ -203,19 +270,42 @@ const styles = {
     color: "#fff",
     border: "1px solid #9ef0ff",
     borderRadius: "20px",
-    padding: "5px 8px",
-    fontSize: "11px",
+    padding: "4px 7px",
+    fontSize: "10px",
     fontWeight: "bold",
     textDecoration: "none",
     boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
+  },
+  achievementButton: {
+    position: "relative" as const,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+    backgroundColor: "rgba(120, 60, 210, 0.88)",
+    color: "#fff",
+    border: "1px solid #d0bfff",
+    borderRadius: "20px",
+    padding: "4px 7px",
+    fontSize: "10px",
+    fontWeight: "bold",
+    textDecoration: "none",
+    boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
+  },
+  claimBadge: {
+    backgroundColor: "#ff4757",
+    color: "#fff",
+    borderRadius: "999px",
+    padding: "0 4px",
+    fontSize: "9px",
+    lineHeight: 1.3,
   },
   partyEditButton: {
     backgroundColor: "rgba(0, 0, 0, 0.7)",
     color: "#ffe066",
     border: "1px solid #d4af37",
     borderRadius: "20px",
-    padding: "5px 8px",
-    fontSize: "11px",
+    padding: "4px 7px",
+    fontSize: "10px",
     fontWeight: "bold",
     textDecoration: "none",
     boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
@@ -224,20 +314,20 @@ const styles = {
     display: "flex",
     alignItems: "center",
     backgroundColor: "rgba(0, 0, 0, 0.6)",
-    padding: "4px 7px",
+    padding: "3px 6px",
     borderRadius: "20px",
     border: "1px solid #d4af37",
   },
   goldIcon: {
-    width: "18px",
-    height: "18px",
+    width: "16px",
+    height: "16px",
     objectFit: "contain" as const,
-    marginRight: "3px",
+    marginRight: "2px",
   },
   goldText: {
     color: "#fff",
     fontWeight: "bold",
-    fontSize: "12px",
+    fontSize: "11px",
   },
   statusSection: {
     position: "relative" as const,
@@ -246,6 +336,16 @@ const styles = {
     flexDirection: "column" as const,
     alignItems: "center",
     padding: "0 16px",
+  },
+  playerRankBar: {
+    marginBottom: "4px",
+    padding: "2px 10px",
+    borderRadius: "999px",
+    backgroundColor: "rgba(25, 29, 58, 0.82)",
+    border: "1px solid rgba(195, 177, 255, 0.5)",
+    color: "#e5dbff",
+    fontSize: "11px",
+    fontWeight: "bold",
   },
   levelText: {
     color: "#fff",
@@ -307,7 +407,7 @@ const styles = {
   },
   heroWrapper: {
     position: "relative" as const,
-    height: "180px",
+    height: "176px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -354,9 +454,9 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingBottom: "12px",
+    paddingBottom: "10px",
     color: "#ffe066",
-    fontSize: "18px",
+    fontSize: "16px",
   },
   closeButton: {
     width: "32px",
@@ -367,6 +467,30 @@ const styles = {
     backgroundColor: "rgba(255,255,255,0.08)",
     cursor: "pointer",
     fontSize: "20px",
+  },
+  nameEditRow: {
+    display: "flex",
+    gap: "8px",
+    marginBottom: "12px",
+  },
+  nameInput: {
+    flex: 1,
+    padding: "6px 10px",
+    borderRadius: "6px",
+    border: "1px solid rgba(255,255,255,0.4)",
+    backgroundColor: "rgba(0,0,0,0.35)",
+    color: "#fff",
+    fontSize: "13px",
+  },
+  nameSaveBtn: {
+    padding: "6px 12px",
+    borderRadius: "6px",
+    border: "1px solid #ffe066",
+    backgroundColor: "#e6b800",
+    color: "#111",
+    fontSize: "12px",
+    fontWeight: "bold",
+    cursor: "pointer",
   },
   statsGrid: {
     display: "grid",
