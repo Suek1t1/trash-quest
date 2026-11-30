@@ -2,7 +2,7 @@ import type { CharacterId } from "./characters.ts";
 
 export type GachaPoolEntry = {
   characterId: CharacterId;
-  weight: number; // 排出確率の重み（合計に対する割合で計算）
+  weight: number;
   isPickup?: boolean;
 };
 
@@ -10,11 +10,10 @@ export type GachaDefinition = {
   id: string;
   title: string;
   subtitle: string;
-  endDate: string; // 例: "12/31 23:59まで"
+  endDate: string;
   singleCost: number;
-  multiCost: number; // 10連の消費ゴールド
-  bannerGradient: string;
-  accentColor: string;
+  multiCost: number;
+  bannerImage: string;
   featuredCharacterIds: CharacterId[];
   pool: GachaPoolEntry[];
 };
@@ -26,9 +25,8 @@ export const GACHAS: GachaDefinition[] = [
     subtitle: "強力な仲間たちが集結！今すぐパーティを強化しよう！",
     endDate: "12/31 23:59まで",
     singleCost: 300,
-    multiCost: 2700, // 10連は1回分お得
-    bannerGradient: "linear-gradient(135deg, #b91d73 0%, #f953c6 50%, #ff9900 100%)",
-    accentColor: "#ffe066",
+    multiCost: 2700,
+    bannerImage: "/img/gacha/gachabanner-1.png",
     featuredCharacterIds: ["mage", "healer", "thief", "knight"],
     pool: [
       { characterId: "mage", weight: 25, isPickup: true },
@@ -45,8 +43,7 @@ export const GACHAS: GachaDefinition[] = [
     endDate: "12/15 11:59まで",
     singleCost: 300,
     multiCost: 2700,
-    bannerGradient: "linear-gradient(135deg, #1a2a6c 0%, #2a5298 50%, #00d2ff 100%)",
-    accentColor: "#00ffff",
+    bannerImage: "/img/gacha/gachabanner-1.png",
     featuredCharacterIds: ["mage", "healer"],
     pool: [
       { characterId: "mage", weight: 40, isPickup: true },
