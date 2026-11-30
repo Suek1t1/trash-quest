@@ -9,6 +9,17 @@ import { ITEM_IDS, SKILLS, SKILL_IDS, type ItemId, type SkillId } from "./game.t
 
 export type DetectionLevel = "lv1" | "lv2" | "lv3" | "lv4";
 
+export type CharacterProgress = {
+  level: number;
+  exp: number;
+};
+
+export type CharacterComputedStats = CharacterDefinition & {
+  level: number;
+  exp: number;
+  expToNext: number;
+};
+
 export type PlayerState = {
   level: number;
   exp: number;
@@ -21,7 +32,9 @@ export type PlayerState = {
   inventory: Record<ItemId, number>;
   highestFloor: number;
   gold: number;
+  enhanceMaterials: number;
   characterCounts: Record<CharacterId, number>;
+  characterProgress: Record<CharacterId, CharacterProgress>;
   ownedCharacterIds: CharacterId[];
   partyIds: CharacterId[];
 };
@@ -29,9 +42,19 @@ export type PlayerState = {
 export type QuestReward = {
   player: PlayerState;
   earnedExp: number;
-  levelsGained: number;
-  unlockedSkills: string[];
+  earnedGold: number;
+  earnedMaterials: number;
   earnedItem: ItemId | null;
+};
+
+export type EnhanceResult = {
+  player: PlayerState;
+  characterId: CharacterId;
+  before: CharacterComputedStats;
+  after: CharacterComputedStats;
+  earnedExp: number;
+  levelsGained: number;
+  unlockedSkills: SkillId[];
 };
 
 export type GachaPullItem = {
@@ -50,6 +73,8 @@ let cachedValue: string | null | undefined;
 let cachedPlayer: PlayerState;
 const listeners = new Set<() => void>();
 
+export const EXP_PER_MATERIAL = 100;
+
 function emptyInventory(): Record<ItemId, number> {
   return Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Record<
     ItemId,
@@ -63,26 +88,15 @@ function defaultCharacterCounts(): Record<CharacterId, number> {
   ) as Record<CharacterId, number>;
 }
 
+function defaultCharacterProgress(): Record<CharacterId, CharacterProgress> {
+  return Object.fromEntries(
+    CHARACTER_IDS.map((id) => [id, { level: 1, exp: 0 }]),
+  ) as Record<CharacterId, CharacterProgress>;
+}
+
 function deriveOwnedIds(counts: Record<CharacterId, number>): CharacterId[] {
   return CHARACTER_IDS.filter((id) => (counts[id] ?? 0) > 0);
 }
-
-export const DEFAULT_PLAYER: PlayerState = {
-  level: 1,
-  exp: 0,
-  expToNext: 75,
-  maxHp: 40,
-  maxMp: 20,
-  attack: 5,
-  defense: 2,
-  unlockedSkills: [],
-  inventory: emptyInventory(),
-  highestFloor: 1,
-  gold: 1661,
-  characterCounts: defaultCharacterCounts(),
-  ownedCharacterIds: ["hero"],
-  partyIds: ["hero"],
-};
 
 export const EXP_BY_LEVEL: Record<DetectionLevel, number> = {
   lv1: 25,
@@ -98,54 +112,162 @@ const LEVEL_UP_GROWTH = {
   defense: 2,
 };
 
+export function getExpToNext(level: number): number {
+  return 75 + (level - 1) * 12;
+}
+
+/**
+ * 指定キャラクターのレベル・経験値から現在ステータスと習得魔法を計算する
+ */
+export function getCharacterStats(
+  player: PlayerState,
+  characterId: CharacterId,
+): CharacterComputedStats {
+  const base = CHARACTERS[characterId] ?? CHARACTERS.hero;
+  const progress = player.characterProgress?.[characterId] ?? {
+    level: characterId === "hero" ? player.level : 1,
+    exp: characterId === "hero" ? player.exp : 0,
+  };
+  const level = Math.max(1, progress.level);
+  const gainedLevels = level - 1;
+
+  // 勇者はレベルに応じたスキル解放、他キャラはマスタ定義の固有魔法を使用
+  const skills: SkillId[] =
+    characterId === "hero"
+      ? SKILL_IDS.filter((id) => level >= SKILLS[id].unlockLevel)
+      : base.skills;
+
+  return {
+    ...base,
+    level,
+    exp: progress.exp,
+    expToNext: getExpToNext(level),
+    maxHp: base.maxHp + gainedLevels * LEVEL_UP_GROWTH.maxHp,
+    maxMp: base.maxMp + gainedLevels * LEVEL_UP_GROWTH.maxMp,
+    attack: base.attack + gainedLevels * LEVEL_UP_GROWTH.attack,
+    defense: base.defense + gainedLevels * LEVEL_UP_GROWTH.defense,
+    skills,
+  };
+}
+
+function syncHeroFields(player: PlayerState): PlayerState {
+  const heroStats = getCharacterStats(player, "hero");
+  return {
+    ...player,
+    level: heroStats.level,
+    exp: heroStats.exp,
+    expToNext: heroStats.expToNext,
+    maxHp: heroStats.maxHp,
+    maxMp: heroStats.maxMp,
+    attack: heroStats.attack,
+    defense: heroStats.defense,
+    unlockedSkills: [...heroStats.skills],
+  };
+}
+
+export const DEFAULT_PLAYER: PlayerState = {
+  level: 1,
+  exp: 0,
+  expToNext: 75,
+  maxHp: 40,
+  maxMp: 20,
+  attack: 5,
+  defense: 2,
+  unlockedSkills: [],
+  inventory: emptyInventory(),
+  highestFloor: 1,
+  gold: 1661,
+  enhanceMaterials: 5,
+  characterCounts: defaultCharacterCounts(),
+  characterProgress: defaultCharacterProgress(),
+  ownedCharacterIds: ["hero"],
+  partyIds: ["hero"],
+};
+
 export function calculateQuestExp(levels: DetectionLevel[]): number {
   return levels.reduce((total, level) => total + EXP_BY_LEVEL[level], 0);
 }
 
+/**
+ * 掃除クエストの報酬計算（直接レベルアップはせず、ゴールド・強化素材・アイテムを付与）
+ */
 export function applyQuestReward(
   current: PlayerState,
   levels: DetectionLevel[],
   earnedItem: ItemId | null = null,
 ): QuestReward {
   const earnedExp = calculateQuestExp(levels);
+  const earnedGold = Math.max(50, Math.floor(earnedExp * 0.4));
+  const earnedMaterials = Math.max(1, Math.round(earnedExp / 100));
+
   const player: PlayerState = {
     ...current,
-    exp: current.exp + earnedExp,
+    gold: current.gold + earnedGold,
+    enhanceMaterials: (current.enhanceMaterials ?? 0) + earnedMaterials,
     unlockedSkills: [...current.unlockedSkills],
     inventory: { ...current.inventory },
     characterCounts: { ...current.characterCounts },
+    characterProgress: { ...current.characterProgress },
     ownedCharacterIds: [...current.ownedCharacterIds],
     partyIds: [...current.partyIds],
   };
-  const unlockedSkills: string[] = [];
-  let levelsGained = 0;
-
-  while (player.exp >= player.expToNext) {
-    player.exp -= player.expToNext;
-    player.level += 1;
-    player.maxHp += LEVEL_UP_GROWTH.maxHp;
-    player.maxMp += LEVEL_UP_GROWTH.maxMp;
-    player.attack += LEVEL_UP_GROWTH.attack;
-    player.defense += LEVEL_UP_GROWTH.defense;
-    player.expToNext += 12;
-    levelsGained += 1;
-
-    for (const [skill, unlockLevel] of SKILL_IDS.map(
-      (id) => [id, SKILLS[id].unlockLevel] as const,
-    )) {
-      if (
-        player.level >= unlockLevel &&
-        !player.unlockedSkills.includes(skill)
-      ) {
-        player.unlockedSkills.push(skill);
-        unlockedSkills.push(skill);
-      }
-    }
-  }
 
   if (earnedItem) player.inventory[earnedItem] += 1;
 
-  return { player, earnedExp, levelsGained, unlockedSkills, earnedItem };
+  return { player, earnedExp, earnedGold, earnedMaterials, earnedItem };
+}
+
+/**
+ * 強化素材を消費して指定キャラクターをレベルアップさせる
+ */
+export function enhanceCharacter(
+  current: PlayerState,
+  characterId: CharacterId,
+  materialCount: number,
+): EnhanceResult | null {
+  const available = current.enhanceMaterials ?? 0;
+  if (materialCount <= 0 || available < materialCount) return null;
+  if ((current.characterCounts?.[characterId] ?? 0) <= 0) return null;
+
+  const before = getCharacterStats(current, characterId);
+  const earnedExp = materialCount * EXP_PER_MATERIAL;
+
+  let level = before.level;
+  let exp = before.exp + earnedExp;
+  let levelsGained = 0;
+
+  while (exp >= getExpToNext(level)) {
+    exp -= getExpToNext(level);
+    level += 1;
+    levelsGained += 1;
+  }
+
+  const nextProgress: Record<CharacterId, CharacterProgress> = {
+    ...defaultCharacterProgress(),
+    ...current.characterProgress,
+    [characterId]: { level, exp },
+  };
+
+  const nextPlayer = syncHeroFields({
+    ...current,
+    enhanceMaterials: available - materialCount,
+    characterProgress: nextProgress,
+  });
+
+  const after = getCharacterStats(nextPlayer, characterId);
+  const unlockedSkills = after.skills.filter(
+    (skillId) => !before.skills.includes(skillId),
+  );
+
+  return {
+    player: nextPlayer,
+    characterId,
+    before,
+    after,
+    earnedExp,
+    levelsGained,
+    unlockedSkills,
+  };
 }
 
 export function buyItem(
@@ -165,9 +287,6 @@ export function buyItem(
   };
 }
 
-/**
- * ガチャを1回または10回引き、ゴールド消費＆キャラクター所持数を更新する
- */
 export function drawGacha(
   current: PlayerState,
   gachaId: string,
@@ -222,9 +341,6 @@ export function drawGacha(
   return { player: nextPlayer, results };
 }
 
-/**
- * パーティ編成を更新した新しい PlayerState を返す（最大4人・最低1人）
- */
 export function updatePartyIds(
   current: PlayerState,
   newPartyIds: CharacterId[],
@@ -241,38 +357,36 @@ export function updatePartyIds(
 }
 
 /**
- * 現在のパーティメンバーの実体データ配列を取得する
- * （"hero" は PlayerState の最新成長ステータスと習得スキルを反映）
+ * 現在のパーティメンバーの実体データ配列を取得する（各キャラの成長レベル反映済み）
  */
 export function getPartyMembers(player: PlayerState): CharacterDefinition[] {
   return player.partyIds.map((id) => {
-    const base = CHARACTERS[id] ?? CHARACTERS.hero;
-    if (id === "hero") {
-      return {
-        ...base,
-        maxHp: player.maxHp,
-        maxMp: player.maxMp,
-        attack: player.attack,
-        defense: player.defense,
-        skills: player.unlockedSkills.filter((s): s is SkillId =>
-          SKILL_IDS.includes(s as SkillId),
-        ),
-      };
-    }
-    return base;
+    const stats = getCharacterStats(player, id);
+    return {
+      id: stats.id,
+      name: stats.name,
+      role: stats.role,
+      image: stats.image,
+      maxHp: stats.maxHp,
+      maxMp: stats.maxMp,
+      attack: stats.attack,
+      defense: stats.defense,
+      skills: stats.skills,
+    };
   });
 }
 
 function freshPlayer(): PlayerState {
   const counts = defaultCharacterCounts();
-  return {
+  return syncHeroFields({
     ...DEFAULT_PLAYER,
     unlockedSkills: [],
     inventory: { ...DEFAULT_PLAYER.inventory },
     characterCounts: counts,
+    characterProgress: defaultCharacterProgress(),
     ownedCharacterIds: deriveOwnedIds(counts),
     partyIds: ["hero"],
-  };
+  });
 }
 
 export function loadPlayer(): PlayerState {
@@ -293,11 +407,22 @@ export function loadPlayer(): PlayerState {
       ...defaultCharacterCounts(),
       ...(parsed.characterCounts ?? {}),
     };
-    // 勇者は常に最低1体所持している状態を保証
     if ((mergedCounts.hero ?? 0) < 1) {
       mergedCounts.hero = 1;
     }
     const ownedIds = deriveOwnedIds(mergedCounts);
+
+    const mergedProgress: Record<CharacterId, CharacterProgress> = {
+      ...defaultCharacterProgress(),
+      ...(parsed.characterProgress ?? {}),
+    };
+    // 旧セーブデータからの移行：heroのレベルを引き継ぐ
+    if (!parsed.characterProgress?.hero && typeof parsed.level === "number") {
+      mergedProgress.hero = {
+        level: Math.max(1, parsed.level),
+        exp: Math.max(0, parsed.exp ?? 0),
+      };
+    }
 
     const validParty = Array.isArray(parsed.partyIds)
       ? parsed.partyIds
@@ -305,20 +430,16 @@ export function loadPlayer(): PlayerState {
           .slice(0, 4)
       : ["hero" as CharacterId];
 
-    cachedPlayer = {
+    cachedPlayer = syncHeroFields({
       ...freshPlayer(),
       ...parsed,
-      // 旧セーブの "fire" は "boa" に置き換える
-      unlockedSkills: [
-        ...new Set(
-          (parsed.unlockedSkills ?? []).map((s) => (s === "fire" ? "boa" : s)),
-        ),
-      ],
       inventory: { ...DEFAULT_PLAYER.inventory, ...parsed.inventory },
+      enhanceMaterials: parsed.enhanceMaterials ?? 5,
       characterCounts: mergedCounts,
+      characterProgress: mergedProgress,
       ownedCharacterIds: ownedIds,
       partyIds: validParty.length > 0 ? validParty : ["hero"],
-    };
+    });
   } catch {
     cachedPlayer = freshPlayer();
   }
@@ -326,9 +447,10 @@ export function loadPlayer(): PlayerState {
 }
 
 export function savePlayer(player: PlayerState): void {
-  const value = JSON.stringify(player);
+  const normalized = syncHeroFields(player);
+  const value = JSON.stringify(normalized);
   cachedValue = value;
-  cachedPlayer = player;
+  cachedPlayer = normalized;
   window.localStorage.setItem(STORAGE_KEY, value);
   listeners.forEach((listener) => listener());
 }

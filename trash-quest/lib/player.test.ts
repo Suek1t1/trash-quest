@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { calculateDamage, drawItem, FLOORS, ITEM_IDS } from "./game.ts";
-import { applyQuestReward, buyItem, DEFAULT_PLAYER } from "./player.ts";
+import {
+  applyQuestReward,
+  buyItem,
+  DEFAULT_PLAYER,
+  enhanceCharacter,
+} from "./player.ts";
 
 const demoLevels = [
   ...Array(7).fill("lv1"),
@@ -11,28 +16,26 @@ const demoLevels = [
   ...Array(2).fill("lv4"),
 ] as const;
 
-test("the demo cleanup raises the player from level 1 to 13", () => {
+test("the demo cleanup awards gold, enhance materials, and an item", () => {
   const reward = applyQuestReward(DEFAULT_PLAYER, [...demoLevels], "potion");
 
   assert.equal(reward.earnedExp, 1775);
-  assert.equal(reward.levelsGained, 12);
-  assert.deepEqual(reward.unlockedSkills, ["boa"]);
-  assert.deepEqual(reward.player, {
-    level: 13,
-    exp: 83,
-    expToNext: 219,
-    maxHp: 88,
-    maxMp: 44,
-    attack: 41,
-    defense: 26,
-    unlockedSkills: ["boa"],
-    inventory: { ...DEFAULT_PLAYER.inventory, potion: 1 },
-    highestFloor: 1,
-    gold: 1661,
-    characterCounts: { ...DEFAULT_PLAYER.characterCounts },
-    ownedCharacterIds: [...DEFAULT_PLAYER.ownedCharacterIds],
-    partyIds: [...DEFAULT_PLAYER.partyIds],
-  });
+  assert.equal(reward.earnedGold, 710);
+  assert.equal(reward.earnedMaterials, 18);
+  assert.equal(reward.player.gold, 1661 + 710);
+  assert.equal(reward.player.enhanceMaterials, 5 + 18);
+  assert.equal(reward.player.inventory.potion, 1);
+});
+
+test("enhancing a character raises level and unlocks skills", () => {
+  const withMaterials = { ...DEFAULT_PLAYER, enhanceMaterials: 20 };
+  const enhanced = enhanceCharacter(withMaterials, "hero", 18);
+
+  assert.ok(enhanced);
+  assert.equal(enhanced.levelsGained, 12);
+  assert.equal(enhanced.after.level, 13);
+  assert.deepEqual(enhanced.unlockedSkills, ["boa"]);
+  assert.equal(enhanced.player.enhanceMaterials, 2);
 });
 
 function winsWithoutItems(
@@ -48,13 +51,14 @@ function winsWithoutItems(
   return turnsToWin <= hitsToLose;
 }
 
-test("cleaning changes the reachable dungeon floor", () => {
-  const leveled = applyQuestReward(DEFAULT_PLAYER, [...demoLevels]).player;
+test("enhancing changes the reachable dungeon floor", () => {
+  const withMaterials = { ...DEFAULT_PLAYER, enhanceMaterials: 20 };
+  const enhanced = enhanceCharacter(withMaterials, "hero", 18)!.player;
 
   assert.equal(winsWithoutItems(DEFAULT_PLAYER, FLOORS[0]), false);
-  assert.equal(winsWithoutItems(leveled, FLOORS[0]), true);
-  assert.equal(winsWithoutItems(leveled, FLOORS[1]), true);
-  assert.equal(winsWithoutItems(leveled, FLOORS[2]), false);
+  assert.equal(winsWithoutItems(enhanced, FLOORS[0]), true);
+  assert.equal(winsWithoutItems(enhanced, FLOORS[1]), true);
+  assert.equal(winsWithoutItems(enhanced, FLOORS[2]), false);
 });
 
 test("item draw covers every item from the first to the last", () => {

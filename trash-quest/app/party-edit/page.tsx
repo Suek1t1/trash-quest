@@ -3,26 +3,23 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 
+import type { CharacterId } from "@/lib/data/characters";
+import { SKILLS } from "@/lib/data/skills";
 import {
-  CHARACTERS,
-  type CharacterDefinition,
-  type CharacterId,
-} from "@/lib/data/characters";
-import { SKILLS, SKILL_IDS, type SkillId } from "@/lib/data/skills";
-import { savePlayer, updatePartyIds } from "@/lib/player";
+  getCharacterStats,
+  savePlayer,
+  updatePartyIds,
+  type CharacterComputedStats,
+} from "@/lib/player";
 import { usePlayer } from "@/lib/use-player";
 
 export default function PartyEditPage() {
   const player = usePlayer();
 
-  // 編集中の一時パーティID配列（最大4人）
   const [draftPartyIds, setDraftPartyIds] = useState<CharacterId[]>(["hero"]);
-  // 詳細モーダル表示用のキャラクターID
   const [selectedCharId, setSelectedCharId] = useState<CharacterId | null>(null);
-  // 通知メッセージ
   const [toastMessage, setToastMessage] = useState<string>("");
 
-  // ストアの partyIds が読み込まれたら編集中ステートに反映
   useEffect(() => {
     if (player.partyIds && player.partyIds.length > 0) {
       setDraftPartyIds(player.partyIds);
@@ -34,31 +31,10 @@ export default function PartyEditPage() {
     setTimeout(() => setToastMessage(""), 2200);
   };
 
-  // 未保存の変更があるか判定
   const hasUnsavedChanges =
     JSON.stringify(draftPartyIds) !== JSON.stringify(player.partyIds);
 
-  // キャラクターIDから最新ステータス・スキル付きの表示用データを組み立てる
-  const getCharacterInfo = (id: CharacterId): CharacterDefinition => {
-    const base = CHARACTERS[id] ?? CHARACTERS.hero;
-    if (id === "hero") {
-      return {
-        ...base,
-        maxHp: player.maxHp,
-        maxMp: player.maxMp,
-        attack: player.attack,
-        defense: player.defense,
-        skills: player.unlockedSkills.filter((s): s is SkillId =>
-          SKILL_IDS.includes(s as SkillId),
-        ),
-      };
-    }
-    return base;
-  };
-
-  // 編集中パーティへの追加・解除（まだストアには保存しない）
   const toggleDraftMember = (id: CharacterId) => {
-    const char = getCharacterInfo(id);
     const isAlreadyInParty = draftPartyIds.includes(id);
 
     if (isAlreadyInParty) {
@@ -76,20 +52,22 @@ export default function PartyEditPage() {
     }
   };
 
-  // 保存ボタン押下時の処理（lib/player.ts の共通ストアへ保存）
   const handleSave = () => {
     const updatedPlayer = updatePartyIds(player, draftPartyIds);
     savePlayer(updatedPlayer);
     showToast("✅ パーティ編成を保存しました！");
   };
 
-  // 4枠分のスロット配列を作成
-  const partySlots: (CharacterDefinition | null)[] = [0, 1, 2, 3].map((idx) => {
-    const id = draftPartyIds[idx];
-    return id ? getCharacterInfo(id) : null;
-  });
+  const partySlots: (CharacterComputedStats | null)[] = [0, 1, 2, 3].map(
+    (idx) => {
+      const id = draftPartyIds[idx];
+      return id ? getCharacterStats(player, id) : null;
+    },
+  );
 
-  const selectedChar = selectedCharId ? getCharacterInfo(selectedCharId) : null;
+  const selectedChar = selectedCharId
+    ? getCharacterStats(player, selectedCharId)
+    : null;
 
   return (
     <div style={styles.container}>
@@ -102,7 +80,6 @@ export default function PartyEditPage() {
         <div style={{ width: "70px" }}></div>
       </div>
 
-      {/* 操作フィードバック通知 */}
       {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
 
       {/* 上部エリア：現在のパーティー枠（4人分） */}
@@ -120,7 +97,7 @@ export default function PartyEditPage() {
             >
               {member ? (
                 <>
-                  <div style={styles.slotIndex}>{index + 1}</div>
+                  <div style={styles.slotIndex}>LV{member.level}</div>
                   <img src={member.image} alt={member.name} style={styles.slotImage} />
                   <div style={styles.slotName}>{member.name}</div>
                 </>
@@ -138,12 +115,13 @@ export default function PartyEditPage() {
       <div style={styles.rosterSection}>
         <div style={styles.sectionLabel}>
           所持キャラクター　
-          <span style={styles.hintText}>※タップで編成 / 詳細ボタンで能力確認</span>
+          <span style={styles.hintText}>※タップで編成 / 詳細で能力確認</span>
         </div>
         <div style={styles.rosterGrid}>
           {player.ownedCharacterIds.map((id) => {
-            const char = getCharacterInfo(id);
+            const char = getCharacterStats(player, id);
             const isInParty = draftPartyIds.includes(id);
+            const count = player.characterCounts[id] ?? 1;
             return (
               <div
                 key={id}
@@ -155,7 +133,14 @@ export default function PartyEditPage() {
                 onClick={() => toggleDraftMember(id)}
               >
                 {isInParty && <div style={styles.inPartyBadge}>編成中</div>}
-                <img src={char.image} alt={char.name} style={styles.rosterImage} />
+                <div style={styles.rosterLevel}>LV {char.level}</div>
+
+                {/* キャラアイコン ＋ 右下の所持数バッジ */}
+                <div style={styles.spriteBox}>
+                  <img src={char.image} alt={char.name} style={styles.rosterImage} />
+                  <span style={styles.countBadge}>×{count}</span>
+                </div>
+
                 <div style={styles.rosterName}>{char.name}</div>
                 <button
                   type="button"
@@ -198,7 +183,9 @@ export default function PartyEditPage() {
             <div style={styles.modalHeader}>
               <img src={selectedChar.image} alt={selectedChar.name} style={styles.modalImage} />
               <div>
-                <div style={styles.modalRole}>{selectedChar.role}</div>
+                <div style={styles.modalRole}>
+                  {selectedChar.role} ・ LV {selectedChar.level}
+                </div>
                 <h2 style={styles.modalName}>{selectedChar.name}</h2>
               </div>
             </div>
@@ -414,7 +401,7 @@ const styles = {
     position: "relative" as const,
     border: "2px solid #533483",
     borderRadius: "8px",
-    padding: "8px 4px 6px",
+    padding: "6px 4px",
     display: "flex",
     flexDirection: "column" as const,
     alignItems: "center",
@@ -430,19 +417,49 @@ const styles = {
     fontWeight: "bold",
     padding: "2px 4px",
     borderRadius: "4px",
+    zIndex: 2,
+  },
+  rosterLevel: {
+    alignSelf: "flex-start",
+    fontSize: "9px",
+    fontWeight: "bold",
+    color: "#9ef0ff",
+    marginBottom: "2px",
+  },
+  spriteBox: {
+    position: "relative" as const,
+    width: "44px",
+    height: "44px",
+    marginBottom: "4px",
   },
   rosterImage: {
-    width: "42px",
-    height: "42px",
+    width: "44px",
+    height: "44px",
     objectFit: "contain" as const,
     imageRendering: "pixelated" as const,
-    marginBottom: "4px",
+  },
+  countBadge: {
+    position: "absolute" as const,
+    right: "-4px",
+    bottom: "-2px",
+    backgroundColor: "rgba(0, 0, 0, 0.85)",
+    color: "#7dff9b",
+    border: "1px solid #4caf50",
+    borderRadius: "4px",
+    padding: "0 4px",
+    fontSize: "9px",
+    fontWeight: "bold",
+    lineHeight: 1.3,
   },
   rosterName: {
     fontSize: "11px",
     fontWeight: "bold",
     textAlign: "center" as const,
     marginBottom: "4px",
+    whiteSpace: "nowrap" as const,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    width: "100%",
   },
   detailMiniBtn: {
     backgroundColor: "rgba(255, 255, 255, 0.15)",

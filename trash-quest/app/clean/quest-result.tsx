@@ -15,8 +15,8 @@ import {
   loadPlayer,
   savePlayer,
   type DetectionLevel,
+  type QuestReward,
 } from "@/lib/player";
-import LevelUpResult, { type LevelResult } from "./level-up-result";
 
 export type Detection = {
   name: string;
@@ -25,7 +25,7 @@ export type Detection = {
 };
 
 type ImagePhase = "before" | "transition" | "after";
-type ResultScreen = "collection" | "level-up";
+type ResultScreen = "collection" | "rewards";
 type FlightPath = {
   index: number;
   level: DetectionLevel;
@@ -92,7 +92,7 @@ export default function QuestResult({
   });
   const [collectionComplete, setCollectionComplete] = useState(false);
   const [rewardItem] = useState(drawItem);
-  const [levelResult, setLevelResult] = useState<LevelResult | null>(null);
+  const [questReward, setQuestReward] = useState<QuestReward | null>(null);
 
   useEffect(() => {
     const transitionTimer = window.setTimeout(
@@ -165,26 +165,85 @@ export default function QuestResult({
     return () => timers.forEach(window.clearTimeout);
   }, [detections.length, flightPaths, imagePhase]);
 
-  const showLevelResult = () => {
-    if (!collectionComplete || levelResult) return;
+  const showRewardScreen = () => {
+    if (!collectionComplete || questReward) return;
 
-    const previousPlayer = loadPlayer();
+    const currentPlayer = loadPlayer();
     const reward = applyQuestReward(
-      previousPlayer,
+      currentPlayer,
       detections.map((detection) => detection.level),
       rewardItem,
     );
     savePlayer(reward.player);
-    setLevelResult({ ...reward, previousPlayer });
-    setResultScreen("level-up");
+    setQuestReward(reward);
+    setResultScreen("rewards");
   };
 
-  if (resultScreen === "level-up" && levelResult) {
+  // 報酬一覧画面（ゴールド・強化素材・アイテム）
+  if (resultScreen === "rewards" && questReward) {
+    const item = questReward.earnedItem ? ITEMS[questReward.earnedItem] : null;
     return (
-      <LevelUpResult
-        result={levelResult}
-        onComplete={() => router.push("/home")}
-      />
+      <main style={styles.page}>
+        <div style={styles.resultHeader}>
+          <span style={styles.resultKicker}>REWARDS</span>
+          <strong>獲得報酬</strong>
+        </div>
+
+        <div style={styles.rewardCardList}>
+          {/* 獲得ゴールド */}
+          <div style={styles.rewardBox}>
+            <img src="/img/gold.png" alt="ゴールド" style={styles.rewardIcon} />
+            <div style={styles.rewardTextCol}>
+              <div style={styles.rewardLabel}>ゴールド</div>
+              <div style={styles.rewardSub}>ガチャやショップで使用</div>
+            </div>
+            <strong style={styles.rewardValueGold}>
+              +{questReward.earnedGold} G
+            </strong>
+          </div>
+
+          {/* 獲得キャラクター強化素材 */}
+          <div style={styles.rewardBox}>
+            <div style={styles.materialEmojiIcon}>💎</div>
+            <div style={styles.rewardTextCol}>
+              <div style={styles.rewardLabel}>キャラクター強化素材</div>
+              <div style={styles.rewardSub}>強化画面で好きなキャラを育成！</div>
+            </div>
+            <strong style={styles.rewardValueMaterial}>
+              × {questReward.earnedMaterials}
+            </strong>
+          </div>
+
+          {/* 獲得アイテム */}
+          {item && (
+            <div style={styles.rewardBox}>
+              <img src={item.image} alt={item.name} style={styles.rewardIcon} />
+              <div style={styles.rewardTextCol}>
+                <div style={styles.rewardLabel}>{item.name}</div>
+                <div style={styles.rewardSub}>{item.description}</div>
+              </div>
+              <strong style={styles.rewardValueItem}>× 1</strong>
+            </div>
+          )}
+        </div>
+
+        <div style={styles.actionButtons}>
+          <button
+            type="button"
+            style={styles.enhanceNavButton}
+            onClick={() => router.push("/enhance")}
+          >
+            💎 キャラクターを強化する
+          </button>
+          <button
+            type="button"
+            style={styles.homeNavButton}
+            onClick={() => router.push("/home")}
+          >
+            ホームへ戻る
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -199,9 +258,9 @@ export default function QuestResult({
     <main
       ref={pageRef}
       style={{ ...styles.page, cursor: collectionComplete ? "pointer" : "default" }}
-      onClick={showLevelResult}
+      onClick={showRewardScreen}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") showLevelResult();
+        if (event.key === "Enter" || event.key === " ") showRewardScreen();
       }}
       role={collectionComplete ? "button" : undefined}
       tabIndex={collectionComplete ? 0 : -1}
@@ -351,7 +410,7 @@ export default function QuestResult({
       </section>
 
       <div style={styles.tapHint}>
-        {collectionComplete ? "画面をタップ" : "回収結果を集計中…"}
+        {collectionComplete ? "画面をタップして報酬を受け取る" : "回収結果を集計中…"}
       </div>
     </main>
   );
@@ -502,5 +561,93 @@ const styles = {
     color: "#d2d2df",
     fontSize: "13px",
     animation: "tap-pulse 1.6s ease-in-out infinite",
+  },
+  rewardCardList: {
+    width: "100%",
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "12px",
+    marginTop: "12px",
+  },
+  rewardBox: {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    padding: "14px",
+    borderRadius: "12px",
+    border: "2px solid rgba(255, 226, 138, 0.55)",
+    backgroundColor: "rgba(25, 28, 56, 0.9)",
+    boxShadow: "0 6px 18px rgba(0,0,0,0.45)",
+  },
+  rewardIcon: {
+    width: "44px",
+    height: "44px",
+    objectFit: "contain" as const,
+  },
+  materialEmojiIcon: {
+    width: "44px",
+    height: "44px",
+    display: "grid",
+    placeItems: "center",
+    fontSize: "30px",
+    backgroundColor: "rgba(0, 210, 255, 0.14)",
+    borderRadius: "10px",
+    border: "1px solid #00d2ff",
+  },
+  rewardTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rewardLabel: {
+    fontSize: "15px",
+    fontWeight: "bold",
+    color: "#fff",
+  },
+  rewardSub: {
+    fontSize: "11px",
+    color: "#bbb",
+    marginTop: "2px",
+  },
+  rewardValueGold: {
+    fontSize: "18px",
+    color: "#ffe066",
+  },
+  rewardValueMaterial: {
+    fontSize: "18px",
+    color: "#5ce1e6",
+  },
+  rewardValueItem: {
+    fontSize: "18px",
+    color: "#7cf6a3",
+  },
+  actionButtons: {
+    width: "100%",
+    marginTop: "auto",
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "10px",
+  },
+  enhanceNavButton: {
+    width: "100%",
+    padding: "14px",
+    borderRadius: "10px",
+    border: "2px solid #9ef0ff",
+    background: "linear-gradient(135deg, #0072ff 0%, #00c6ff 100%)",
+    color: "#fff",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer",
+    boxShadow: "0 6px 16px rgba(0, 198, 255, 0.35)",
+  },
+  homeNavButton: {
+    width: "100%",
+    padding: "12px",
+    borderRadius: "10px",
+    border: "1px solid #777",
+    backgroundColor: "#242842",
+    color: "#fff",
+    fontSize: "14px",
+    fontWeight: "bold",
+    cursor: "pointer",
   },
 };

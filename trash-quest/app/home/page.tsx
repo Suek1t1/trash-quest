@@ -17,12 +17,15 @@ export default function HomePage() {
       {/* 背景画像 */}
       <img src="/img/background-home.png" alt="背景" style={styles.background} />
 
-      {/* ヘッダー部分（タイトルロゴ ＆ ガチャ・編成ボタン ＆ ゴールド） */}
+      {/* ヘッダー部分（タイトルロゴ ＆ ガチャ・強化・編成ボタン ＆ ゴールド） */}
       <div style={styles.header}>
         <img src="/img/title.png" alt="Trash Quest" style={styles.logo} />
         <div style={styles.headerRight}>
           <Link href="/gacha" style={styles.gachaButton}>
             ガチャ
+          </Link>
+          <Link href="/enhance" style={styles.enhanceButton}>
+            強化
           </Link>
           <Link href="/party-edit" style={styles.partyEditButton}>
             編成
@@ -172,25 +175,36 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "16px 12px 0 12px",
-    gap: "6px",
+    padding: "16px 10px 0 10px",
+    gap: "4px",
   },
   logo: {
-    width: "110px",
+    width: "92px",
     objectFit: "contain" as const,
   },
   headerRight: {
     display: "flex",
     alignItems: "center",
-    gap: "6px",
+    gap: "4px",
   },
   gachaButton: {
     backgroundColor: "rgba(180, 30, 70, 0.85)",
     color: "#fff",
     border: "1px solid #ff9eb5",
     borderRadius: "20px",
-    padding: "5px 10px",
-    fontSize: "12px",
+    padding: "5px 8px",
+    fontSize: "11px",
+    fontWeight: "bold",
+    textDecoration: "none",
+    boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
+  },
+  enhanceButton: {
+    backgroundColor: "rgba(0, 114, 255, 0.85)",
+    color: "#fff",
+    border: "1px solid #9ef0ff",
+    borderRadius: "20px",
+    padding: "5px 8px",
+    fontSize: "11px",
     fontWeight: "bold",
     textDecoration: "none",
     boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
@@ -200,8 +214,8 @@ const styles = {
     color: "#ffe066",
     border: "1px solid #d4af37",
     borderRadius: "20px",
-    padding: "5px 10px",
-    fontSize: "12px",
+    padding: "5px 8px",
+    fontSize: "11px",
     fontWeight: "bold",
     textDecoration: "none",
     boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
@@ -210,20 +224,20 @@ const styles = {
     display: "flex",
     alignItems: "center",
     backgroundColor: "rgba(0, 0, 0, 0.6)",
-    padding: "4px 8px",
+    padding: "4px 7px",
     borderRadius: "20px",
     border: "1px solid #d4af37",
   },
   goldIcon: {
-    width: "20px",
-    height: "20px",
+    width: "18px",
+    height: "18px",
     objectFit: "contain" as const,
-    marginRight: "4px",
+    marginRight: "3px",
   },
   goldText: {
     color: "#fff",
     fontWeight: "bold",
-    fontSize: "13px",
+    fontSize: "12px",
   },
   statusSection: {
     position: "relative" as const,
