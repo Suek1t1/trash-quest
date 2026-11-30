@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { evaluateAchievements } from "./achievements.ts";
+import { CHARACTER_IDS } from "./data/characters.ts";
 import { calculateDamage, drawItem, FLOORS, ITEM_IDS } from "./game.ts";
 import {
   applyQuestReward,
   buyItem,
+  claimAchievement,
   DEFAULT_PLAYER,
   enhanceCharacter,
+  type PlayerState,
 } from "./player.ts";
 
 const demoLevels = [
@@ -16,14 +20,18 @@ const demoLevels = [
   ...Array(2).fill("lv4"),
 ] as const;
 
-test("the demo cleanup awards gold, enhance materials, and an item", () => {
+test("the demo cleanup awards gold, enhance materials, player EXP, and updates stats", () => {
   const reward = applyQuestReward(DEFAULT_PLAYER, [...demoLevels], "potion");
 
   assert.equal(reward.earnedExp, 1775);
   assert.equal(reward.earnedGold, 710);
   assert.equal(reward.earnedMaterials, 18);
+  assert.equal(reward.earnedPlayerExp, 177);
   assert.equal(reward.player.gold, 1661 + 710);
   assert.equal(reward.player.enhanceMaterials, 5 + 18);
+  assert.equal(reward.player.playerLevel, 2);
+  assert.equal(reward.player.stats.totalCleanups, 1);
+  assert.equal(reward.player.stats.totalTrashCollected, 28);
   assert.equal(reward.player.inventory.potion, 1);
 });
 
@@ -36,6 +44,39 @@ test("enhancing a character raises level and unlocks skills", () => {
   assert.equal(enhanced.after.level, 13);
   assert.deepEqual(enhanced.unlockedSkills, ["boa"]);
   assert.equal(enhanced.player.enhanceMaterials, 2);
+});
+
+test("achievement for raising 5 characters to level 100 awards 3000 gold", () => {
+  const counts = { ...DEFAULT_PLAYER.characterCounts };
+  const progress = { ...DEFAULT_PLAYER.characterProgress };
+
+  // 5体のキャラクターを所持＆Lv100に設定
+  CHARACTER_IDS.slice(0, 5).forEach((id) => {
+    counts[id] = 1;
+    progress[id] = { level: 100, exp: 0 };
+  });
+
+  const veteranPlayer: PlayerState = {
+    ...DEFAULT_PLAYER,
+    characterCounts: counts,
+    characterProgress: progress,
+    ownedCharacterIds: CHARACTER_IDS.slice(0, 5),
+  };
+
+  const beforeClaim = evaluateAchievements(veteranPlayer).find(
+    (a) => a.id === "char_lv100_5",
+  );
+  assert.ok(beforeClaim);
+  assert.equal(beforeClaim.isCompleted, true);
+  assert.equal(beforeClaim.isClaimed, false);
+
+  const afterClaim = claimAchievement(veteranPlayer, "char_lv100_5");
+  assert.ok(afterClaim);
+  assert.equal(afterClaim.gold, DEFAULT_PLAYER.gold + 3000);
+  assert.ok(afterClaim.claimedAchievementIds.includes("char_lv100_5"));
+
+  // 2重受け取りは不可
+  assert.equal(claimAchievement(afterClaim, "char_lv100_5"), null);
 });
 
 function winsWithoutItems(
