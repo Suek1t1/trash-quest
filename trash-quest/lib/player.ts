@@ -4,6 +4,7 @@ import {
   type CharacterDefinition,
   type CharacterId,
 } from "./data/characters.ts";
+import { GACHAS, type GachaDefinition } from "./data/gachas.ts";
 import { ITEM_IDS, SKILLS, SKILL_IDS, type ItemId, type SkillId } from "./game.ts";
 
 export type DetectionLevel = "lv1" | "lv2" | "lv3" | "lv4";
@@ -20,6 +21,7 @@ export type PlayerState = {
   inventory: Record<ItemId, number>;
   highestFloor: number;
   gold: number;
+  characterCounts: Record<CharacterId, number>;
   ownedCharacterIds: CharacterId[];
   partyIds: CharacterId[];
 };
@@ -30,6 +32,17 @@ export type QuestReward = {
   levelsGained: number;
   unlockedSkills: string[];
   earnedItem: ItemId | null;
+};
+
+export type GachaPullItem = {
+  characterId: CharacterId;
+  isNew: boolean;
+  newCount: number;
+};
+
+export type GachaDrawResult = {
+  player: PlayerState;
+  results: GachaPullItem[];
 };
 
 const STORAGE_KEY = "player_state_v2";
@@ -44,6 +57,16 @@ function emptyInventory(): Record<ItemId, number> {
   >;
 }
 
+function defaultCharacterCounts(): Record<CharacterId, number> {
+  return Object.fromEntries(
+    CHARACTER_IDS.map((id) => [id, id === "hero" ? 1 : 0]),
+  ) as Record<CharacterId, number>;
+}
+
+function deriveOwnedIds(counts: Record<CharacterId, number>): CharacterId[] {
+  return CHARACTER_IDS.filter((id) => (counts[id] ?? 0) > 0);
+}
+
 export const DEFAULT_PLAYER: PlayerState = {
   level: 1,
   exp: 0,
@@ -56,8 +79,8 @@ export const DEFAULT_PLAYER: PlayerState = {
   inventory: emptyInventory(),
   highestFloor: 1,
   gold: 1661,
-  // 開発・テストフェーズは全キャラクター解放済み（完成後に ["hero"] へ変更）
-  ownedCharacterIds: [...CHARACTER_IDS],
+  characterCounts: defaultCharacterCounts(),
+  ownedCharacterIds: ["hero"],
   partyIds: ["hero"],
 };
 
@@ -90,6 +113,7 @@ export function applyQuestReward(
     exp: current.exp + earnedExp,
     unlockedSkills: [...current.unlockedSkills],
     inventory: { ...current.inventory },
+    characterCounts: { ...current.characterCounts },
     ownedCharacterIds: [...current.ownedCharacterIds],
     partyIds: [...current.partyIds],
   };
@@ -142,14 +166,72 @@ export function buyItem(
 }
 
 /**
+ * ガチャを1回または10回引き、ゴールド消費＆キャラクター所持数を更新する
+ */
+export function drawGacha(
+  current: PlayerState,
+  gachaId: string,
+  count: 1 | 10,
+  randomFn: () => number = Math.random,
+): GachaDrawResult | null {
+  const gacha: GachaDefinition | undefined = GACHAS.find(
+    (g) => g.id === gachaId,
+  );
+  if (!gacha) return null;
+
+  const cost = count === 1 ? gacha.singleCost : gacha.multiCost;
+  if (current.gold < cost) return null;
+
+  const totalWeight = gacha.pool.reduce((sum, entry) => sum + entry.weight, 0);
+  const nextCounts: Record<CharacterId, number> = {
+    ...defaultCharacterCounts(),
+    ...current.characterCounts,
+  };
+  const results: GachaPullItem[] = [];
+
+  for (let i = 0; i < count; i++) {
+    let roll = randomFn() * totalWeight;
+    let pickedId: CharacterId = gacha.pool[0].characterId;
+
+    for (const entry of gacha.pool) {
+      roll -= entry.weight;
+      if (roll < 0) {
+        pickedId = entry.characterId;
+        break;
+      }
+    }
+
+    const prevCount = nextCounts[pickedId] ?? 0;
+    const newCount = prevCount + 1;
+    nextCounts[pickedId] = newCount;
+
+    results.push({
+      characterId: pickedId,
+      isNew: prevCount === 0,
+      newCount,
+    });
+  }
+
+  const nextPlayer: PlayerState = {
+    ...current,
+    gold: current.gold - cost,
+    characterCounts: nextCounts,
+    ownedCharacterIds: deriveOwnedIds(nextCounts),
+  };
+
+  return { player: nextPlayer, results };
+}
+
+/**
  * パーティ編成を更新した新しい PlayerState を返す（最大4人・最低1人）
  */
 export function updatePartyIds(
   current: PlayerState,
   newPartyIds: CharacterId[],
 ): PlayerState {
+  const ownedIds = deriveOwnedIds(current.characterCounts);
   const validIds = newPartyIds
-    .filter((id) => CHARACTER_IDS.includes(id))
+    .filter((id) => ownedIds.includes(id))
     .slice(0, 4);
 
   return {
@@ -182,11 +264,13 @@ export function getPartyMembers(player: PlayerState): CharacterDefinition[] {
 }
 
 function freshPlayer(): PlayerState {
+  const counts = defaultCharacterCounts();
   return {
     ...DEFAULT_PLAYER,
     unlockedSkills: [],
     inventory: { ...DEFAULT_PLAYER.inventory },
-    ownedCharacterIds: [...CHARACTER_IDS],
+    characterCounts: counts,
+    ownedCharacterIds: deriveOwnedIds(counts),
     partyIds: ["hero"],
   };
 }
@@ -205,15 +289,19 @@ export function loadPlayer(): PlayerState {
 
   try {
     const parsed = JSON.parse(saved) as Partial<PlayerState>;
-    const validOwned = Array.isArray(parsed.ownedCharacterIds)
-      ? parsed.ownedCharacterIds.filter((id): id is CharacterId =>
-          CHARACTER_IDS.includes(id),
-        )
-      : [...CHARACTER_IDS];
+    const mergedCounts: Record<CharacterId, number> = {
+      ...defaultCharacterCounts(),
+      ...(parsed.characterCounts ?? {}),
+    };
+    // 勇者は常に最低1体所持している状態を保証
+    if ((mergedCounts.hero ?? 0) < 1) {
+      mergedCounts.hero = 1;
+    }
+    const ownedIds = deriveOwnedIds(mergedCounts);
 
     const validParty = Array.isArray(parsed.partyIds)
       ? parsed.partyIds
-          .filter((id): id is CharacterId => CHARACTER_IDS.includes(id))
+          .filter((id): id is CharacterId => ownedIds.includes(id))
           .slice(0, 4)
       : ["hero" as CharacterId];
 
@@ -227,9 +315,8 @@ export function loadPlayer(): PlayerState {
         ),
       ],
       inventory: { ...DEFAULT_PLAYER.inventory, ...parsed.inventory },
-      // 開発中は全キャラ解放を維持
-      ownedCharacterIds:
-        validOwned.length > 0 ? validOwned : [...CHARACTER_IDS],
+      characterCounts: mergedCounts,
+      ownedCharacterIds: ownedIds,
       partyIds: validParty.length > 0 ? validParty : ["hero"],
     };
   } catch {

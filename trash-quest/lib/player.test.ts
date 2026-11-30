@@ -29,6 +29,7 @@ test("the demo cleanup raises the player from level 1 to 13", () => {
     inventory: { ...DEFAULT_PLAYER.inventory, potion: 1 },
     highestFloor: 1,
     gold: 1661,
+    characterCounts: { ...DEFAULT_PLAYER.characterCounts },
     ownedCharacterIds: [...DEFAULT_PLAYER.ownedCharacterIds],
     partyIds: [...DEFAULT_PLAYER.partyIds],
   });
