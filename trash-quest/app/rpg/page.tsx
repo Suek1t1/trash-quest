@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   applyStatus,
@@ -32,7 +32,7 @@ import {
   type SkillId,
   type StatusId,
 } from "@/lib/game";
-import { savePlayer } from "@/lib/player";
+import { getPartyMembers, savePlayer, type PlayerState } from "@/lib/player";
 import { usePlayer } from "@/lib/use-player";
 import ItemMenu from "./ItemMenu";
 import MagicMenu from "./MagicMenu";
@@ -68,39 +68,32 @@ export type PartyMember = {
 const wait = (milliseconds: number) =>
   new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
+function buildBattleParty(player: PlayerState): PartyMember[] {
+  return getPartyMembers(player).map((member) => ({
+    id: member.id,
+    name: member.name,
+    image: member.image,
+    hp: member.maxHp,
+    maxHp: member.maxHp,
+    mp: member.maxMp,
+    maxMp: member.maxMp,
+    attack: member.attack,
+    defense: member.defense,
+    unlockedSkills: [...member.skills],
+    attackBoosted: false,
+  }));
+}
+
 export default function RpgPage() {
   const player = usePlayer();
   const [floorIndex, setFloorIndex] = useState(0);
   const enemy = FLOORS[floorIndex];
 
-  const [party, setParty] = useState<PartyMember[]>(() => [
-    {
-      id: "hero-a",
-      name: "勇者A",
-      image: "/img/hero.png",
-      hp: player.maxHp,
-      maxHp: player.maxHp,
-      mp: player.maxMp,
-      maxMp: player.maxMp,
-      attack: player.attack,
-      defense: player.defense,
-      unlockedSkills: [...player.unlockedSkills] as SkillId[],
-      attackBoosted: false,
-    },
-    {
-      id: "hero-b",
-      name: "勇者B",
-      image: "/img/hero.png",
-      hp: player.maxHp,
-      maxHp: player.maxHp,
-      mp: player.maxMp,
-      maxMp: player.maxMp,
-      attack: player.attack,
-      defense: player.defense,
-      unlockedSkills: [...player.unlockedSkills] as SkillId[],
-      attackBoosted: false,
-    },
-  ]);
+  const [party, setParty] = useState<PartyMember[]>(() =>
+    buildBattleParty(player),
+  );
+  const syncedPartyKeyRef = useRef<string>(player.partyIds.join(","));
+  const battleStartedRef = useRef<boolean>(false);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [targetIndex, setTargetIndex] = useState(0);
@@ -119,6 +112,22 @@ export default function RpgPage() {
   const [magicMenuOpen, setMagicMenuOpen] = useState(false);
   const [effectIcon, setEffectIcon] = useState("🔥");
   const [enemyStatus, setEnemyStatus] = useState<StatusEffects>(emptyStatuses);
+
+  // localStorage から保存済みのパーティ編成が読み込まれたときに同期する
+  useEffect(() => {
+    if (battleStartedRef.current) return;
+    const nextPartyKey = player.partyIds.join(",");
+    if (syncedPartyKeyRef.current !== nextPartyKey) {
+      syncedPartyKeyRef.current = nextPartyKey;
+      const nextParty = buildBattleParty(player);
+      setParty(nextParty);
+      setActiveIndex(0);
+      setBattleMessage(
+        `${enemy.name}が現れた！ ${nextParty[0].name}のターン：コマンドを選んでください`,
+      );
+    }
+    setInventory({ ...player.inventory });
+  }, [player, enemy.name]);
 
   const activeMember = party[activeIndex] ?? party[0];
   const learnedSkills = SKILL_IDS.filter((id) =>
@@ -287,6 +296,7 @@ export default function RpgPage() {
       return;
     }
 
+    battleStartedRef.current = true;
     const updatedParty = party.map((m, idx) =>
       idx === activeIndex
         ? { ...m, mp: m.mp - skill.mpCost, attackBoosted: true }
@@ -317,6 +327,7 @@ export default function RpgPage() {
       return;
     }
 
+    battleStartedRef.current = true;
     const updatedParty = party.map((m, idx) =>
       idx === activeIndex ? { ...m, mp: m.mp - skill.mpCost } : m,
     );
@@ -354,6 +365,7 @@ export default function RpgPage() {
     }
     const magic = skill !== null;
 
+    battleStartedRef.current = true;
     const updatedParty = skill
       ? party.map((m, idx) =>
           idx === activeIndex ? { ...m, mp: m.mp - skill.mpCost } : m,
@@ -404,6 +416,7 @@ export default function RpgPage() {
       return;
     }
 
+    battleStartedRef.current = true;
     const nextInventory = {
       ...inventory,
       [itemId]: inventory[itemId] - 1,
