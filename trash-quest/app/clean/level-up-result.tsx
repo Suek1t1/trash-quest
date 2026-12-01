@@ -17,7 +17,12 @@ export default function LevelUpResult({
   result: LevelResult;
   onComplete: () => void;
 }) {
-  const { previousPlayer, player, earnedExp, unlockedSkills } = result;
+  const { previousPlayer, player, earnedExp } = result;
+  const levelsGained = Math.max(0, player.level - previousPlayer.level);
+  const unlockedSkills = player.unlockedSkills.filter(
+    (id) => !previousPlayer.unlockedSkills.includes(id),
+  );
+
   const [stage, setStage] = useState<ExpStage>("leveling");
   const [displayLevel, setDisplayLevel] = useState(previousPlayer.level);
   const [displayExp, setDisplayExp] = useState(previousPlayer.exp);
@@ -37,14 +42,14 @@ export default function LevelUpResult({
     let cancelled = false;
 
     const animateExp = async () => {
-      const fast = result.levelsGained > 3;
+      const fast = levelsGained > 3;
       const fillDuration = fast ? 190 : 800;
       const resetDuration = fast ? 55 : 180;
       let level = previousPlayer.level;
       let expToNext = previousPlayer.expToNext;
 
       await resultWait(180);
-      for (let index = 0; index < result.levelsGained; index += 1) {
+      for (let index = 0; index < levelsGained; index += 1) {
         if (cancelled) return;
         setGaugeTransition(`width ${fillDuration}ms linear`);
         setDisplayExp(expToNext);
@@ -90,11 +95,11 @@ export default function LevelUpResult({
       cancelled = true;
     };
   }, [
+    levelsGained,
     player.exp,
     player.expToNext,
     previousPlayer.expToNext,
     previousPlayer.level,
-    result.levelsGained,
     unlockedSkills,
   ]);
 
@@ -140,7 +145,7 @@ export default function LevelUpResult({
           key={levelBanner}
           style={{
             ...styles.levelUpBanner,
-            animationDuration: result.levelsGained > 3 ? "0.24s" : "0.8s",
+            animationDuration: levelsGained > 3 ? "0.24s" : "0.8s",
           }}
         >
           LEVEL UP!
