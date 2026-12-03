@@ -4,7 +4,6 @@ import {
   resolveEnemyImageUrl,
 } from "./data/enemies";
 import {
-  Difficulty,
   STAGE_BATTLES,
   STAGES,
   StageMaster,
@@ -13,11 +12,11 @@ import {
 
 const RPG_PROGRESS_KEY = "trash_quest_rpg_progress_v1";
 
-// 将来的に全画像を GIF に切り替えるときは true に変更（または設定から切り替え）
+// 将来的に全画像を GIF に切り替えるときは true に変更
 export const USE_GIF_SPRITES = false;
 
 export interface RpgProgress {
-  clearedStageKeys: string[]; // 例: ["normal:1-1", "hard:1-1"]
+  clearedStageIds: string[]; // 例: ["1-1", "1-2"]
 }
 
 export interface BattleEnemyInstance {
@@ -42,65 +41,50 @@ export interface DamageRecord {
 
 export interface StageClearResult {
   stage: StageMaster;
-  difficulty: Difficulty;
   earned_gold: number;
   earned_exp: number;
   earned_items: StageRewardItem[];
   damage_ranking: DamageRecord[]; // 与ダメージ降順ソート済み（先頭がMVP）
 }
 
-// 難易度ごとの倍率設定
-export const DIFFICULTY_MULTIPLIER: Record<
-  Difficulty,
-  { label: string; stat: number; reward: number }
-> = {
-  normal: { label: "Normal", stat: 1.0, reward: 1.0 },
-  hard: { label: "Hard", stat: 1.6, reward: 1.5 },
-  very_hard: { label: "VeryHard", stat: 2.4, reward: 2.2 },
-};
-
 // localStorage からクリア状況を取得
 export function getRpgProgress(): RpgProgress {
-  if (typeof window === "undefined") return { clearedStageKeys: [] };
+  if (typeof window === "undefined") return { clearedStageIds: [] };
   try {
     const raw = localStorage.getItem(RPG_PROGRESS_KEY);
-    if (!raw) return { clearedStageKeys: [] };
+    if (!raw) return { clearedStageIds: [] };
     return JSON.parse(raw) as RpgProgress;
   } catch {
-    return { clearedStageKeys: [] };
+    return { clearedStageIds: [] };
   }
 }
 
 // クリア記録を保存
-export function markStageCleared(difficulty: Difficulty, stageId: string): void {
+export function markStageCleared(stageId: string): void {
   if (typeof window === "undefined") return;
   const progress = getRpgProgress();
-  const key = `${difficulty}:${stageId}`;
-  if (!progress.clearedStageKeys.includes(key)) {
-    progress.clearedStageKeys.push(key);
+  if (!progress.clearedStageIds.includes(stageId)) {
+    progress.clearedStageIds.push(stageId);
     localStorage.setItem(RPG_PROGRESS_KEY, JSON.stringify(progress));
   }
 }
 
-// ステージが開放済みかどうか判定
+// ステージが開放済みかどうか判定（先頭ステージは常に開放）
 export function isStageUnlocked(
-  difficulty: Difficulty,
   stageIndex: number,
   progress: RpgProgress
 ): boolean {
   if (stageIndex === 0) return true;
   const prevStage = STAGES[stageIndex - 1];
   if (!prevStage) return false;
-  return progress.clearedStageKeys.includes(`${difficulty}:${prevStage.stage_id}`);
+  return progress.clearedStageIds.includes(prevStage.stage_id);
 }
 
-// 指定ステージ・難易度の3連戦エネミーデータを生成
+// 指定ステージの3連戦エネミーデータを生成
 export function buildStageEnemies(
   stageId: string,
-  difficulty: Difficulty,
   useGif = USE_GIF_SPRITES
 ): BattleEnemyInstance[] {
-  const mult = DIFFICULTY_MULTIPLIER[difficulty].stat;
   const battles = STAGE_BATTLES.filter((b) => b.stage_id === stageId).sort(
     (a, b) => a.battle_order - b.battle_order
   );
@@ -112,7 +96,7 @@ export function buildStageEnemies(
     }
 
     const levelScale = 1 + (b.enemy_level - 1) * 0.15;
-    const maxHp = Math.round(master.base_max_hp * levelScale * mult);
+    const maxHp = Math.round(master.base_max_hp * levelScale);
 
     return {
       battle_order: b.battle_order,
@@ -122,9 +106,9 @@ export function buildStageEnemies(
       level: b.enemy_level,
       max_hp: maxHp,
       current_hp: maxHp,
-      attack: Math.round(master.base_attack * levelScale * mult),
-      defense: Math.round(master.base_defense * levelScale * mult),
-      is_boss: b.battle_order === 3, // ステージ最後の戦闘（3戦目）をボス扱い
+      attack: Math.round(master.base_attack * levelScale),
+      defense: Math.round(master.base_defense * levelScale),
+      is_boss: b.battle_order === 3,
     };
   });
 }
@@ -132,23 +116,17 @@ export function buildStageEnemies(
 // クリア時のリザルト計算（MVP・ダメージランキング・報酬）
 export function createStageClearResult(
   stage: StageMaster,
-  difficulty: Difficulty,
   damageRecords: DamageRecord[]
 ): StageClearResult {
-  const rewardMult = DIFFICULTY_MULTIPLIER[difficulty].reward;
   const sortedRanking = [...damageRecords].sort(
     (a, b) => b.total_damage - a.total_damage
   );
 
   return {
     stage,
-    difficulty,
-    earned_gold: Math.round(stage.base_gold_reward * rewardMult),
-    earned_exp: Math.round(stage.base_exp_reward * rewardMult),
-    earned_items: stage.drop_items.map((item) => ({
-      ...item,
-      quantity: Math.max(1, Math.round(item.quantity * rewardMult)),
-    })),
+    earned_gold: stage.base_gold_reward,
+    earned_exp: stage.base_exp_reward,
+    earned_items: stage.drop_items.map((item) => ({ ...item })),
     damage_ranking: sortedRanking,
   };
 }
