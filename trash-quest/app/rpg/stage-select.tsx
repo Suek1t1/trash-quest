@@ -37,21 +37,6 @@ export default function StageSelect({
             <span className="inline-block w-2 h-2 rotate-45 bg-[#e5b85c] shadow-[0_0_8px_#e5b85c]" />
           </div>
         </div>
-
-        <div className="pointer-events-auto flex items-center gap-2.5 text-sm">
-          <div className="px-3 py-1 rounded-md bg-[#18120c]/80 border border-[#b98c3e]/70 flex items-center gap-1.5 shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
-            <span className="text-[#f3c65f] font-extrabold">G</span>
-            <span className="font-bold text-[#faefd6]">
-              {playerGold.toLocaleString()}
-            </span>
-          </div>
-          <div className="px-3 py-1 rounded-md bg-[#18120c]/80 border border-[#b98c3e]/70 flex items-center gap-1.5 shadow-[0_4px_10px_rgba(0,0,0,0.6)]">
-            <span className="text-[#7dd3fc] font-extrabold">素材</span>
-            <span className="font-bold text-[#faefd6]">
-              {enhanceMaterials.toLocaleString()}
-            </span>
-          </div>
-        </div>
       </header>
 
       {/* スクロールエリア（画面いっぱいに広がり、背景画像とステージ枠が一緒にスクロール） */}
