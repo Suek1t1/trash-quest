@@ -1,5 +1,3 @@
-export type Difficulty = "normal" | "hard" | "very_hard";
-
 export interface StageBattle {
   id: string;
   stage_id: string;

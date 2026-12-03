@@ -2,8 +2,14 @@
 
 import React, { useState } from "react";
 import { StageMaster } from "@/lib/data/stages";
-import { markStageCleared, StageClearResult } from "@/lib/rpg";
+import { loadPlayer, savePlayer } from "@/lib/player";
+import {
+  isEnhanceMaterialItem,
+  markStageCleared,
+  StageClearResult,
+} from "@/lib/rpg";
 import BattleView from "./battle-view";
+import ResultView from "./result-view";
 import StageSelect from "./stage-select";
 
 type RpgPhase = "select" | "battle" | "result";
@@ -21,8 +27,34 @@ export default function RpgPage() {
 
   const handleStageClear = (result: StageClearResult) => {
     markStageCleared(result.stage.stage_id);
+
+    const currentPlayer = loadPlayer();
+    const nextInventory = { ...currentPlayer.inventory };
+    let nextEnhanceMaterials = currentPlayer.enhanceMaterials ?? 0;
+
+    for (const item of result.earned_items) {
+      if (isEnhanceMaterialItem(item)) {
+        nextEnhanceMaterials += item.quantity;
+      } else if (item.item_id in nextInventory) {
+        const itemKey = item.item_id as keyof typeof nextInventory;
+        nextInventory[itemKey] = (nextInventory[itemKey] ?? 0) + item.quantity;
+      }
+    }
+
+    savePlayer({
+      ...currentPlayer,
+      gold: currentPlayer.gold + result.earned_gold,
+      enhanceMaterials: nextEnhanceMaterials,
+      inventory: nextInventory,
+    });
+
     setClearResult(result);
     setPhase("result");
+  };
+
+  const handleNextFromResult = () => {
+    setClearResult(null);
+    setPhase("select");
   };
 
   if (phase === "select" || !selectedStage) {
@@ -39,21 +71,15 @@ export default function RpgPage() {
     );
   }
 
+  if (!clearResult) {
+    return <StageSelect onSelectStage={handleSelectStage} />;
+  }
+
   return (
-    <div className="min-h-screen w-full bg-slate-950 text-white flex flex-col items-center justify-center gap-4 p-6">
-      <p className="text-emerald-300 font-bold text-lg">
-        クリアリザルト：{clearResult?.stage.name ?? selectedStage.name}
-      </p>
-      <button
-        type="button"
-        onClick={() => {
-          setClearResult(null);
-          setPhase("select");
-        }}
-        className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-sm cursor-pointer"
-      >
-        ステージ選択へ戻る
-      </button>
-    </div>
+    <ResultView
+      stage={selectedStage}
+      result={clearResult}
+      onNext={handleNextFromResult}
+    />
   );
 }

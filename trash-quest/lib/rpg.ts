@@ -42,9 +42,18 @@ export interface DamageRecord {
 export interface StageClearResult {
   stage: StageMaster;
   earned_gold: number;
-  earned_exp: number;
+  earned_enhance_materials: number;
   earned_items: StageRewardItem[];
   damage_ranking: DamageRecord[]; // 与ダメージ降順ソート済み（先頭がMVP）
+}
+
+export function isEnhanceMaterialItem(item: StageRewardItem): boolean {
+  return (
+    item.item_id === "enhance_stone" ||
+    item.item_id === "enhance_material" ||
+    item.item_id === "enhanceMaterials" ||
+    item.name.includes("強化")
+  );
 }
 
 // localStorage からクリア状況を取得
@@ -122,11 +131,17 @@ export function createStageClearResult(
     (a, b) => b.total_damage - a.total_damage
   );
 
+  const dropItems = stage.drop_items.map((item) => ({ ...item }));
+  const earnedEnhanceMaterials = dropItems.reduce(
+    (sum, item) => (isEnhanceMaterialItem(item) ? sum + item.quantity : sum),
+    0
+  );
+
   return {
     stage,
     earned_gold: stage.base_gold_reward,
-    earned_exp: stage.base_exp_reward,
-    earned_items: stage.drop_items.map((item) => ({ ...item })),
+    earned_enhance_materials: earnedEnhanceMaterials,
+    earned_items: dropItems,
     damage_ranking: sortedRanking,
   };
 }
