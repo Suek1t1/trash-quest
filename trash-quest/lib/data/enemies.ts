@@ -12,7 +12,7 @@ export const FLOORS: EnemyDefinition[] = [
   {
     enemy_id: "slime",
     name: "スライム",
-    image_url: "/img/slime.png",
+    image_url: "/img/enemy/slime.png",
     base_max_hp: 50,
     base_attack: 14,
     base_defense: 2,
