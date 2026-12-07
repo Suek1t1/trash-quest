@@ -1,30 +1,90 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
-import { CHARACTERS, type CharacterId } from "@/lib/data/characters";
+import { getCharacterStats, savePlayer } from "@/lib/player";
 import {
-  GACHAS,
-  getGachaRates,
-  type GachaDefinition,
-} from "@/lib/data/gachas";
-import { SKILLS } from "@/lib/data/skills";
-import {
-  drawGacha,
-  savePlayer,
-  type GachaPullItem,
-} from "@/lib/player";
+  useGameData,
+  type CharacterMaster,
+  type GachaMaster,
+} from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
 type SummonStage = "idle" | "shaking" | "opening";
 
+interface GachaPullItem {
+  characterId: string;
+  isNew: boolean;
+  newCount: number;
+}
+
+interface GachaRateRow {
+  characterId: string;
+  ratePercent: number;
+  isPickup: boolean;
+}
+
+function getGachaRates(
+  gacha: GachaMaster,
+  characters: Record<string, CharacterMaster>,
+): GachaRateRow[] {
+  const validPools = gacha.pools.filter((p) => characters[p.character_id]);
+  const totalWeight = validPools.reduce(
+    (sum, p) => sum + Math.max(0, p.weight),
+    0,
+  );
+  if (totalWeight <= 0) return [];
+
+  return validPools
+    .map((p) => {
+      const poolAny = p as { is_pickup?: boolean };
+      return {
+        characterId: p.character_id,
+        ratePercent: (Math.max(0, p.weight) / totalWeight) * 100,
+        isPickup: Boolean(poolAny.is_pickup),
+      };
+    })
+    .sort((a, b) => b.ratePercent - a.ratePercent);
+}
+
+function drawFromPool(
+  gacha: GachaMaster,
+  characters: Record<string, CharacterMaster>,
+  characterList: CharacterMaster[],
+): CharacterMaster | null {
+  const validPools = gacha.pools.filter((p) => characters[p.character_id]);
+  const totalWeight = validPools.reduce(
+    (sum, p) => sum + Math.max(0, p.weight),
+    0,
+  );
+
+  if (validPools.length > 0 && totalWeight > 0) {
+    let rand = Math.random() * totalWeight;
+    for (const entry of validPools) {
+      rand -= Math.max(0, entry.weight);
+      if (rand <= 0) {
+        return characters[entry.character_id] ?? null;
+      }
+    }
+    const last = validPools[validPools.length - 1];
+    return characters[last.character_id] ?? null;
+  }
+
+  if (characterList.length > 0) {
+    return characterList[Math.floor(Math.random() * characterList.length)];
+  }
+  return null;
+}
+
 export default function GachaPage() {
   const player = usePlayer();
+  const { data: gameData, loading } = useGameData();
 
-  const [ratesModalGacha, setRatesModalGacha] =
-    useState<GachaDefinition | null>(null);
-  const [detailCharId, setDetailCharId] = useState<CharacterId | null>(null);
+  const [ratesModalGacha, setRatesModalGacha] = useState<GachaMaster | null>(
+    null,
+  );
+  const [detailCharId, setDetailCharId] = useState<string | null>(null);
 
   // 召喚演出と結果表示用のステート
   const [summonStage, setSummonStage] = useState<SummonStage>("idle");
@@ -34,6 +94,9 @@ export default function GachaPage() {
   const [pullResults, setPullResults] = useState<GachaPullItem[] | null>(null);
   const [toastMessage, setToastMessage] = useState("");
   const timersRef = useRef<number[]>([]);
+
+  const gachas = gameData?.gachas ?? [];
+  const characters = gameData?.characters ?? {};
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -53,21 +116,67 @@ export default function GachaPage() {
     setPullResults(results);
   };
 
-  const handlePull = (gacha: GachaDefinition, count: 1 | 10) => {
-    if (summonStage !== "idle") return;
+  const handlePull = (gacha: GachaMaster, count: 1 | 10) => {
+    if (summonStage !== "idle" || !gameData) return;
 
-    const cost = count === 1 ? gacha.singleCost : gacha.multiCost;
+    const cost = count === 1 ? gacha.single_cost : gacha.multi_cost;
     if (player.gold < cost) {
       showToast(`⚠️ ゴールドが足りません（必要: ${cost}G）`);
       return;
     }
 
-    const outcome = drawGacha(player, gacha.id, count);
-    if (!outcome) return;
+    const nextOwned = [...player.ownedCharacterIds];
+    const nextCounts = { ...player.characterCounts };
+    const nextLevels = { ...player.characterLevels };
+    const nextExps = { ...player.characterExps };
+    const results: GachaPullItem[] = [];
+
+    for (let i = 0; i < count; i += 1) {
+      const drawn = drawFromPool(
+        gacha,
+        gameData.characters,
+        gameData.characterList,
+      );
+      if (!drawn) continue;
+
+      const cId = drawn.character_id;
+      const alreadyOwned = nextOwned.includes(cId);
+
+      if (!alreadyOwned) {
+        nextOwned.push(cId);
+        nextCounts[cId] = 1;
+        nextLevels[cId] = 1;
+        nextExps[cId] = 0;
+      } else {
+        nextCounts[cId] = (nextCounts[cId] ?? 1) + 1;
+      }
+
+      results.push({
+        characterId: cId,
+        isNew: !alreadyOwned,
+        newCount: nextCounts[cId],
+      });
+    }
+
+    if (results.length === 0) {
+      showToast("⚠️ 排出対象のキャラクターが設定されていません");
+      return;
+    }
 
     // データは先に確定して保存
-    savePlayer(outcome.player);
-    setPendingResults(outcome.results);
+    savePlayer({
+      ...player,
+      gold: player.gold - cost,
+      ownedCharacterIds: nextOwned,
+      characterCounts: nextCounts,
+      characterLevels: nextLevels,
+      characterExps: nextExps,
+      stats: {
+        ...player.stats,
+        totalGachaPulls: player.stats.totalGachaPulls + count,
+      },
+    });
+    setPendingResults(results);
 
     // 演出スタート：1. 宝箱が揺れる
     setSummonStage("shaking");
@@ -79,13 +188,34 @@ export default function GachaPage() {
 
     // 3. 1.8秒後に結果モーダルを表示
     const resultTimer = window.setTimeout(() => {
-      finishSummonAnimation(outcome.results);
+      finishSummonAnimation(results);
     }, 1800);
 
     timersRef.current = [openTimer, resultTimer];
   };
 
-  const detailChar = detailCharId ? CHARACTERS[detailCharId] : null;
+  // 注目キャラ詳細モーダル用の基礎ステータス（Lv.1・無凸）
+  const detailCharInfo = useMemo(() => {
+    if (!detailCharId || !characters[detailCharId]) return null;
+    const raw = characters[detailCharId] as CharacterMaster & {
+      role?: string;
+    };
+    const baseStats = getCharacterStats(
+      {
+        ...player,
+        characterLevels: { ...player.characterLevels, [detailCharId]: 1 },
+        characterCounts: { ...player.characterCounts, [detailCharId]: 1 },
+      },
+      detailCharId,
+      gameData,
+    );
+    return {
+      raw,
+      stats: baseStats,
+      role: raw.role ?? "冒険者",
+    };
+  }, [detailCharId, characters, player, gameData]);
+
   const hasNewCharacter = pendingResults?.some((r) => r.isNew) ?? false;
 
   return (
@@ -152,93 +282,131 @@ export default function GachaPage() {
 
       {/* 中央スクロールエリア：ガチャ筐体リスト */}
       <div style={styles.gachaList}>
-        {GACHAS.map((gacha) => {
-          const canSingle = player.gold >= gacha.singleCost;
-          const canMulti = player.gold >= gacha.multiCost;
+        {loading ? (
+          <div style={styles.emptyText}>ガチャ情報を読み込み中...</div>
+        ) : gachas.length === 0 ? (
+          <div style={styles.emptyText}>現在開催中のガチャはありません</div>
+        ) : (
+          gachas.map((gacha) => {
+            const gachaAny = gacha as GachaMaster & {
+              end_date?: string | null;
+            };
+            const canSingle = player.gold >= gacha.single_cost;
+            const canMulti = player.gold >= gacha.multi_cost;
 
-          return (
-            <section key={gacha.id} style={styles.gachaCard}>
-              {/* 1段目：開催期限 ＆ 提供割合ボタン */}
-              <div style={styles.cardTopBar}>
-                <span style={styles.endDate}>{gacha.endDate}</span>
-                <button
-                  type="button"
-                  style={styles.ratesButton}
-                  onClick={() => setRatesModalGacha(gacha)}
-                >
-                  提供割合
-                </button>
-              </div>
+            // 注目キャラ（ピックアップ指定があれば優先、なければ排出プールから最大4体）
+            const validPoolChars = gacha.pools
+              .filter((p) => characters[p.character_id])
+              .sort((a, b) => {
+                const aPick = (a as { is_pickup?: boolean }).is_pickup ? 1 : 0;
+                const bPick = (b as { is_pickup?: boolean }).is_pickup ? 1 : 0;
+                return bPick - aPick;
+              })
+              .map((p) => characters[p.character_id])
+              .slice(0, 4);
 
-              {/* 2段目：ガチャバナー画像（16:9比率） */}
-              <div style={styles.bannerWrapper}>
-                <img
-                  src={gacha.bannerImage}
-                  alt={gacha.title}
-                  style={styles.bannerImage}
-                />
-              </div>
-
-              {/* 3段目：注目キャラアイコン一覧 */}
-              <div style={styles.featuredSection}>
-                <div style={styles.featuredLabel}>注目キャラ</div>
-                <div style={styles.featuredRow}>
-                  {gacha.featuredCharacterIds.map((charId) => {
-                    const char = CHARACTERS[charId];
-                    return (
-                      <button
-                        key={charId}
-                        type="button"
-                        style={styles.featuredIconBtn}
-                        onClick={() => setDetailCharId(charId)}
-                        aria-label={`${char.name}の詳細を見る`}
-                      >
-                        <img
-                          src={char.image}
-                          alt={char.name}
-                          style={styles.featuredSprite}
-                        />
-                      </button>
-                    );
-                  })}
+            return (
+              <section key={gacha.gacha_id} style={styles.gachaCard}>
+                {/* 1段目：開催期限 ＆ 提供割合ボタン */}
+                <div style={styles.cardTopBar}>
+                  <span style={styles.endDate}>
+                    {gachaAny.end_date ?? gacha.name}
+                  </span>
+                  <button
+                    type="button"
+                    style={styles.ratesButton}
+                    onClick={() => setRatesModalGacha(gacha)}
+                  >
+                    提供割合
+                  </button>
                 </div>
-              </div>
 
-              {/* 4段目：シングル / 10連ボタン */}
-              <div style={styles.pullButtonsRow}>
-                <button
-                  type="button"
-                  style={{
-                    ...styles.singleButton,
-                    opacity: canSingle ? 1 : 0.45,
-                  }}
-                  onClick={() => handlePull(gacha, 1)}
-                >
-                  <span style={styles.pullBtnMain}>シングルガチャ</span>
-                  <span style={styles.pullBtnCost}>
-                    <img src="/img/gold.png" alt="" style={styles.miniCoin} />
-                    {gacha.singleCost}
-                  </span>
-                </button>
+                {/* 2段目：ガチャバナー画像（16:9比率） */}
+                <div style={styles.bannerWrapper}>
+                  {gacha.image_url ? (
+                    <img
+                      src={gacha.image_url}
+                      alt={gacha.name}
+                      style={styles.bannerImage}
+                    />
+                  ) : (
+                    <div style={styles.bannerFallback}>
+                      <div style={styles.bannerFallbackTitle}>{gacha.name}</div>
+                      <div style={styles.bannerFallbackSub}>
+                        新たな仲間を召喚しよう！
+                      </div>
+                    </div>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  style={{
-                    ...styles.multiButton,
-                    opacity: canMulti ? 1 : 0.45,
-                  }}
-                  onClick={() => handlePull(gacha, 10)}
-                >
-                  <span style={styles.pullBtnMain}>10連ガチャ</span>
-                  <span style={styles.pullBtnCost}>
-                    <img src="/img/gold.png" alt="" style={styles.miniCoin} />
-                    {gacha.multiCost}
-                  </span>
-                </button>
-              </div>
-            </section>
-          );
-        })}
+                {/* 3段目：注目キャラアイコン一覧 */}
+                {validPoolChars.length > 0 && (
+                  <div style={styles.featuredSection}>
+                    <div style={styles.featuredLabel}>注目キャラ</div>
+                    <div style={styles.featuredRow}>
+                      {validPoolChars.map((char) => (
+                        <button
+                          key={char.character_id}
+                          type="button"
+                          style={styles.featuredIconBtn}
+                          onClick={() => setDetailCharId(char.character_id)}
+                          aria-label={`${char.name}の詳細を見る`}
+                        >
+                          <img
+                            src={char.image_url}
+                            alt={char.name}
+                            style={styles.featuredSprite}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4段目：シングル / 10連ボタン */}
+                <div style={styles.pullButtonsRow}>
+                  <button
+                    type="button"
+                    style={{
+                      ...styles.singleButton,
+                      opacity: canSingle ? 1 : 0.45,
+                    }}
+                    onClick={() => handlePull(gacha, 1)}
+                  >
+                    <span style={styles.pullBtnMain}>シングルガチャ</span>
+                    <span style={styles.pullBtnCost}>
+                      <img
+                        src="/img/gold.png"
+                        alt=""
+                        style={styles.miniCoin}
+                      />
+                      {gacha.single_cost}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    style={{
+                      ...styles.multiButton,
+                      opacity: canMulti ? 1 : 0.45,
+                    }}
+                    onClick={() => handlePull(gacha, 10)}
+                  >
+                    <span style={styles.pullBtnMain}>10連ガチャ</span>
+                    <span style={styles.pullBtnCost}>
+                      <img
+                        src="/img/gold.png"
+                        alt=""
+                        style={styles.miniCoin}
+                      />
+                      {gacha.multi_cost}
+                    </span>
+                  </button>
+                </div>
+              </section>
+            );
+          })
+        )}
       </div>
 
       {/* 召喚演出オーバーレイ */}
@@ -299,7 +467,7 @@ export default function GachaPage() {
         >
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeader}>
-              <strong>{ratesModalGacha.title} 提供割合</strong>
+              <strong>{ratesModalGacha.name} 提供割合</strong>
               <button
                 type="button"
                 style={styles.closeBtn}
@@ -309,13 +477,14 @@ export default function GachaPage() {
               </button>
             </div>
             <div style={styles.ratesList}>
-              {getGachaRates(ratesModalGacha).map((row) => {
-                const char = CHARACTERS[row.characterId];
+              {getGachaRates(ratesModalGacha, characters).map((row) => {
+                const char = characters[row.characterId];
+                if (!char) return null;
                 return (
                   <div key={row.characterId} style={styles.rateRow}>
                     <div style={styles.rateCharInfo}>
                       <img
-                        src={char.image}
+                        src={char.image_url}
                         alt={char.name}
                         style={styles.rateSprite}
                       />
@@ -334,12 +503,12 @@ export default function GachaPage() {
       )}
 
       {/* 注目キャラ詳細モーダル */}
-      {detailChar && (
+      {detailCharInfo && (
         <div style={styles.modalOverlay} onClick={() => setDetailCharId(null)}>
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeader}>
               <strong>
-                {detailChar.name}（{detailChar.role}）
+                {detailCharInfo.stats.name}（{detailCharInfo.role}）
               </strong>
               <button
                 type="button"
@@ -351,38 +520,56 @@ export default function GachaPage() {
             </div>
             <div style={styles.detailTop}>
               <img
-                src={detailChar.image}
-                alt={detailChar.name}
+                src={detailCharInfo.stats.image}
+                alt={detailCharInfo.stats.name}
                 style={styles.detailSprite}
               />
               <div style={styles.statsGrid}>
                 <span>
-                  HP <strong>{detailChar.maxHp}</strong>
+                  HP <strong>{detailCharInfo.stats.maxHp}</strong>
                 </span>
                 <span>
-                  MP <strong>{detailChar.maxMp}</strong>
+                  MP <strong>{detailCharInfo.stats.maxMp}</strong>
                 </span>
                 <span>
-                  攻撃 <strong>{detailChar.attack}</strong>
+                  攻撃 <strong>{detailCharInfo.stats.attack}</strong>
                 </span>
                 <span>
-                  防御 <strong>{detailChar.defense}</strong>
+                  防御 <strong>{detailCharInfo.stats.defense}</strong>
                 </span>
               </div>
             </div>
             <div style={styles.skillsBox}>
               <div style={styles.skillsTitle}>✨ 保有魔法</div>
-              {detailChar.skills.map((skillId) => {
-                const skill = SKILLS[skillId];
-                return (
-                  <div key={skillId} style={styles.skillRow}>
-                    <div>
-                      {skill.icon} {skill.name}（MP {skill.mpCost}）
+              {(detailCharInfo.stats.skills ?? []).length === 0 ? (
+                <div style={styles.skillRow}>
+                  <small style={styles.skillDesc}>保有魔法なし</small>
+                </div>
+              ) : (
+                (detailCharInfo.stats.skills ?? []).map((skillId) => {
+                  const skill = gameData?.skills[skillId] as
+                    | {
+                        name?: string;
+                        mp_cost?: number;
+                        power?: number;
+                        icon?: string;
+                        description?: string;
+                      }
+                    | undefined;
+                  if (!skill) return null;
+                  return (
+                    <div key={skillId} style={styles.skillRow}>
+                      <div>
+                        {skill.icon ?? "✨"} {skill.name}（MP{" "}
+                        {skill.mp_cost ?? 0}）
+                      </div>
+                      <small style={styles.skillDesc}>
+                        {skill.description ?? `威力 ${skill.power ?? 0}`}
+                      </small>
                     </div>
-                    <small style={styles.skillDesc}>{skill.description}</small>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -410,7 +597,8 @@ export default function GachaPage() {
               }}
             >
               {pullResults.map((item, idx) => {
-                const char = CHARACTERS[item.characterId];
+                const char = characters[item.characterId];
+                if (!char) return null;
                 const isSingle = pullResults.length === 1;
                 return (
                   <div
@@ -424,7 +612,7 @@ export default function GachaPage() {
                   >
                     {item.isNew && <span style={styles.newBadge}>NEW!</span>}
                     <img
-                      src={char.image}
+                      src={char.image_url}
                       alt={char.name}
                       style={{
                         ...styles.resultSprite,
@@ -538,6 +726,12 @@ const styles = {
     zIndex: 50,
     whiteSpace: "nowrap" as const,
   },
+  emptyText: {
+    textAlign: "center" as const,
+    color: "#aaa",
+    fontSize: "13px",
+    padding: "40px 12px",
+  },
   gachaList: {
     flex: 1,
     overflowY: "auto" as const,
@@ -589,6 +783,29 @@ const styles = {
     height: "100%",
     objectFit: "cover" as const,
     display: "block",
+  },
+  bannerFallback: {
+    width: "100%",
+    height: "100%",
+    display: "flex",
+    flexDirection: "column" as const,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "6px",
+    background:
+      "radial-gradient(circle at center, #2d3a75 0%, #0a0c18 100%)",
+    padding: "12px",
+    boxSizing: "border-box" as const,
+  },
+  bannerFallbackTitle: {
+    fontSize: "18px",
+    fontWeight: "bold",
+    color: "#ffe066",
+    textAlign: "center" as const,
+  },
+  bannerFallbackSub: {
+    fontSize: "12px",
+    color: "#dce2f7",
   },
   featuredSection: {
     backgroundColor: "#121526",

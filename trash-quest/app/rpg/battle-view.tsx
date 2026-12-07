@@ -1,9 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StageMaster } from "@/lib/data/stages";
-import { SKILLS } from "@/lib/data/skills";
-import { getCharacterStats } from "@/lib/player";
+import { getCharacterStats, savePlayer } from "@/lib/player";
 import { usePlayer } from "@/lib/use-player";
 import {
   BattleEnemyInstance,
@@ -11,8 +9,8 @@ import {
   createStageClearResult,
   DamageRecord,
   StageClearResult,
-  USE_GIF_SPRITES,
 } from "@/lib/rpg";
+import { GameData, StageMaster } from "@/lib/use-game-data";
 
 export interface BattlePartyMember {
   character_id: string;
@@ -61,16 +59,13 @@ type PlannedAction =
 
 interface BattleViewProps {
   stage: StageMaster;
+  stageIndex?: number;
+  gameData?: GameData | null;
   party?: BattlePartyMember[];
   items?: BattleItemEntry[];
   onStageClear: (result: StageClearResult) => void;
   onRetreat: () => void;
 }
-
-const DEFAULT_ITEMS: BattleItemEntry[] = [
-  { item_id: "potion_small", name: "小さな回復薬", quantity: 3, heal_hp: 60 },
-  { item_id: "mp_ether", name: "マナウォーター", quantity: 2, heal_mp: 30 },
-];
 
 // 👦 👦
 //  👦 👦 の2段千鳥重ね配置（奥2人も手前2人も黄色い地面に立つ高さ）
@@ -182,6 +177,8 @@ const wait = (ms: number) =>
 
 export default function BattleView({
   stage,
+  stageIndex = 0,
+  gameData = null,
   party: propParty,
   items: initialItems,
   onStageClear,
@@ -200,65 +197,72 @@ export default function BattleView({
     }
 
     return ids.map((id) => {
-      const stats = getCharacterStats(player, id);
+      const stats = getCharacterStats(player, id, gameData);
       const mappedSkills = (stats.skills ?? [])
         .map((skillId, idx) => {
-          const sk = SKILLS[skillId];
+          const sk = gameData?.skills[skillId];
           if (!sk) return null;
-          const anySk = sk as unknown as {
-            id?: string;
-            name?: string;
-            mpCost?: number;
-            mp_cost?: number;
-            power?: number;
-            damage?: number;
-          };
           return {
-            skill_id: anySk.id ?? String(skillId) ?? `skill_${idx}`,
-            name: anySk.name ?? `魔法${idx + 1}`,
-            mp_cost: anySk.mpCost ?? anySk.mp_cost ?? 10,
-            power: anySk.power ?? anySk.damage ?? 45,
+            skill_id: sk.skill_id ?? String(skillId) ?? `skill_${idx}`,
+            name: sk.name ?? `魔法${idx + 1}`,
+            mp_cost: sk.mp_cost ?? 10,
+            power: sk.power ?? 45,
           };
         })
         .filter((s): s is NonNullable<typeof s> => s !== null);
 
-      const anyStats = stats as unknown as {
-        id?: string;
-        name?: string;
-        image?: string;
-        image_url?: string;
-        level?: number;
-        maxHp?: number;
-        max_hp?: number;
-        maxMp?: number;
-        max_mp?: number;
-        attack?: number;
-        defense?: number;
-      };
-
-      const maxHp = anyStats.maxHp ?? anyStats.max_hp ?? 120;
-      const maxMp = anyStats.maxMp ?? anyStats.max_mp ?? 40;
-
       return {
-        character_id: anyStats.id ?? String(id),
-        name: anyStats.name ?? String(id),
-        image_url: anyStats.image ?? anyStats.image_url ?? "/img/hero.png",
-        level: anyStats.level ?? 1,
-        max_hp: maxHp,
-        current_hp: maxHp,
-        max_mp: maxMp,
-        current_mp: maxMp,
-        attack: anyStats.attack ?? 20,
-        defense: anyStats.defense ?? 10,
+        character_id: stats.id ?? String(id),
+        name: stats.name ?? String(id),
+        image_url: stats.image ?? "/img/hero.png",
+        level: stats.level ?? 1,
+        max_hp: stats.maxHp ?? 120,
+        current_hp: stats.maxHp ?? 120,
+        max_mp: stats.maxMp ?? 40,
+        current_mp: stats.maxMp ?? 40,
+        attack: stats.attack ?? 20,
+        defense: stats.defense ?? 10,
         skills: mappedSkills,
       };
     });
-  }, [player, propParty]);
+  }, [player, gameData, propParty]);
 
-  const enemies = useMemo(
-    () => buildStageEnemies(stage.stage_id, USE_GIF_SPRITES),
-    [stage.stage_id]
-  );
+  const dbInventoryEntries = useMemo<BattleItemEntry[]>(() => {
+    if (initialItems) {
+      return initialItems.map((it) => ({ ...it }));
+    }
+    const entries: BattleItemEntry[] = [];
+    for (const [itemId, qty] of Object.entries(player.inventory ?? {})) {
+      if (qty <= 0) continue;
+      const master = gameData?.items[itemId];
+      entries.push({
+        item_id: itemId,
+        name: master?.name ?? itemId,
+        quantity: qty,
+        heal_hp: master?.heal_hp ?? 0,
+        heal_mp: master?.heal_mp ?? 0,
+      });
+    }
+    return entries;
+  }, [player.inventory, gameData, initialItems]);
+
+  const enemies = useMemo<BattleEnemyInstance[]>(() => {
+    const built = buildStageEnemies(stage);
+    if (built.length > 0) return built;
+    return [
+      {
+        enemy_id: "fallback_slime",
+        name: "ゴミスライム",
+        image_url: "/img/monster-slime.png",
+        level: 1,
+        max_hp: 60,
+        current_hp: 60,
+        attack: 12,
+        defense: 4,
+        is_boss: false,
+      },
+    ];
+  }, [stage]);
 
   const [battleIndex, setBattleIndex] = useState<number>(0);
   const [currentEnemy, setCurrentEnemy] = useState<BattleEnemyInstance>(() => ({
@@ -269,7 +273,7 @@ export default function BattleView({
     playerPartyMembers.map((m) => ({ ...m }))
   );
   const [inventory, setInventory] = useState<BattleItemEntry[]>(() =>
-    (initialItems ?? DEFAULT_ITEMS).map((it) => ({ ...it }))
+    dbInventoryEntries.map((it) => ({ ...it }))
   );
 
   const hasActedRef = useRef<boolean>(false);
@@ -284,6 +288,12 @@ export default function BattleView({
       setFocusPoint(null);
     }
   }, [playerPartyMembers]);
+
+  useEffect(() => {
+    if (!hasActedRef.current) {
+      setInventory(dbInventoryEntries.map((it) => ({ ...it })));
+    }
+  }, [dbInventoryEntries]);
 
   const [plannedActions, setPlannedActions] = useState<Record<string, PlannedAction>>({});
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
@@ -494,6 +504,7 @@ export default function BattleView({
     const nextEnemy: BattleEnemyInstance = { ...currentEnemy };
     const nextInventory = inventory.map((i) => ({ ...i }));
     const nextDamageMap = { ...damageMap };
+    let inventoryConsumed = false;
 
     setPlannedActions({});
 
@@ -509,6 +520,7 @@ export default function BattleView({
         );
         if (invItem && invItem.quantity > 0 && targetChar) {
           invItem.quantity -= 1;
+          inventoryConsumed = true;
           setInventory([...nextInventory]);
           let healedAmount = 0;
           if (act.healHp) {
@@ -566,6 +578,17 @@ export default function BattleView({
       if (nextEnemy.current_hp <= 0) break;
     }
 
+    if (inventoryConsumed) {
+      const updatedRecord: Record<string, number> = { ...player.inventory };
+      for (const entry of nextInventory) {
+        updatedRecord[entry.item_id] = entry.quantity;
+      }
+      savePlayer({
+        ...player,
+        inventory: updatedRecord,
+      });
+    }
+
     if (nextEnemy.current_hp <= 0) {
       setEnemyDefeated(true);
       await wait(650);
@@ -581,7 +604,12 @@ export default function BattleView({
           total_damage: nextDamageMap[m.character_id] ?? 0,
         }));
 
-        const result = createStageClearResult(stage, records);
+        const result = createStageClearResult(
+          stage,
+          stageIndex,
+          records,
+          gameData
+        );
         setIsBusy(false);
         onStageClear(result);
         return;
@@ -1146,45 +1174,51 @@ export default function BattleView({
             </div>
 
             <div className="flex flex-col gap-2 max-h-60 overflow-y-auto">
-              {inventory.map((item) => {
-                const target =
-                  members.find((m) => m.character_id === itemModalCharId) ??
-                  aliveMembers[0];
-                return (
-                  <div
-                    key={item.item_id}
-                    className="flex items-center justify-between rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-white">
-                        {item.name}{" "}
-                        <span className="text-xs text-amber-300">
-                          ×{item.quantity}
-                        </span>
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {item.heal_hp ? `HP +${item.heal_hp} ` : ""}
-                        {item.heal_mp ? `MP +${item.heal_mp}` : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={item.quantity <= 0 || !target}
-                      onClick={() =>
-                        target &&
-                        handleUseItemForChar(
-                          itemModalCharId,
-                          item,
-                          target.character_id
-                        )
-                      }
-                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
+              {inventory.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-4">
+                  使用できるアイテムがありません
+                </p>
+              ) : (
+                inventory.map((item) => {
+                  const target =
+                    members.find((m) => m.character_id === itemModalCharId) ??
+                    aliveMembers[0];
+                  return (
+                    <div
+                      key={item.item_id}
+                      className="flex items-center justify-between rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5"
                     >
-                      {target ? `${target.name}に使う` : "使用不可"}
-                    </button>
-                  </div>
-                );
-              })}
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          {item.name}{" "}
+                          <span className="text-xs text-amber-300">
+                            ×{item.quantity}
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          {item.heal_hp ? `HP +${item.heal_hp} ` : ""}
+                          {item.heal_mp ? `MP +${item.heal_mp}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={item.quantity <= 0 || !target}
+                        onClick={() =>
+                          target &&
+                          handleUseItemForChar(
+                            itemModalCharId,
+                            item,
+                            target.character_id
+                          )
+                        }
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {target ? `${target.name}に使う` : "使用不可"}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

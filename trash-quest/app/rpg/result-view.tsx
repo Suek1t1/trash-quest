@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { StageMaster } from "@/lib/data/stages";
 import {
   DamageRecord,
   isEnhanceMaterialItem,
   StageClearResult,
 } from "@/lib/rpg";
+import { StageMaster } from "@/lib/use-game-data";
 
 interface ResultViewProps {
   stage: StageMaster;
