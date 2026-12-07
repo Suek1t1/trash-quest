@@ -1,35 +1,16 @@
-import {
-  ENEMIES_BY_ID,
-  EnemyDefinition,
-  resolveEnemyImageUrl,
-} from "./data/enemies";
-import {
-  STAGE_BATTLES,
-  STAGES,
-  StageMaster,
-  StageRewardItem,
-} from "./data/stages";
-
-const RPG_PROGRESS_KEY = "trash_quest_rpg_progress_v1";
-
-// 将来的に全画像を GIF に切り替えるときは true に変更
-export const USE_GIF_SPRITES = false;
-
-export interface RpgProgress {
-  clearedStageIds: string[]; // 例: ["1-1", "1-2"]
-}
+import { loadPlayer, savePlayer, type PlayerState } from "./player";
+import type { GameData, StageMaster } from "./use-game-data";
 
 export interface BattleEnemyInstance {
-  battle_order: 1 | 2 | 3;
   enemy_id: string;
   name: string;
-  image_url: string;
   level: number;
   max_hp: number;
   current_hp: number;
   attack: number;
   defense: number;
-  is_boss: boolean; // 1ステージ3戦のうち、最後の3戦目（battle_order === 3）が true
+  image_url: string;
+  is_boss: boolean;
 }
 
 export interface DamageRecord {
@@ -39,109 +20,123 @@ export interface DamageRecord {
   total_damage: number;
 }
 
+export interface EarnedItemRecord {
+  item_id: string;
+  name: string;
+  quantity: number;
+  is_material?: boolean;
+}
+
 export interface StageClearResult {
   stage: StageMaster;
   earned_gold: number;
-  earned_enhance_materials: number;
-  earned_items: StageRewardItem[];
-  damage_ranking: DamageRecord[]; // 与ダメージ降順ソート済み（先頭がMVP）
+  earned_items: EarnedItemRecord[];
+  damage_ranking: DamageRecord[];
 }
 
-export function isEnhanceMaterialItem(item: StageRewardItem): boolean {
-  return (
-    item.item_id === "enhance_stone" ||
-    item.item_id === "enhance_material" ||
-    item.item_id === "enhanceMaterials" ||
-    item.name.includes("強化")
-  );
+export function isEnhanceMaterialItem(item: EarnedItemRecord): boolean {
+  return Boolean(item.is_material) || item.item_id === "enhance_material";
 }
 
-// localStorage からクリア状況を取得
-export function getRpgProgress(): RpgProgress {
-  if (typeof window === "undefined") return { clearedStageIds: [] };
-  try {
-    const raw = localStorage.getItem(RPG_PROGRESS_KEY);
-    if (!raw) return { clearedStageIds: [] };
-    return JSON.parse(raw) as RpgProgress;
-  } catch {
-    return { clearedStageIds: [] };
-  }
-}
-
-// クリア記録を保存
-export function markStageCleared(stageId: string): void {
-  if (typeof window === "undefined") return;
-  const progress = getRpgProgress();
-  if (!progress.clearedStageIds.includes(stageId)) {
-    progress.clearedStageIds.push(stageId);
-    localStorage.setItem(RPG_PROGRESS_KEY, JSON.stringify(progress));
-  }
-}
-
-// ステージが開放済みかどうか判定（先頭ステージは常に開放）
 export function isStageUnlocked(
   stageIndex: number,
-  progress: RpgProgress
+  player: PlayerState,
 ): boolean {
-  if (stageIndex === 0) return true;
-  const prevStage = STAGES[stageIndex - 1];
-  if (!prevStage) return false;
-  return progress.clearedStageIds.includes(prevStage.stage_id);
+  return stageIndex < Math.max(1, player.highestFloor);
 }
 
-// 指定ステージの3連戦エネミーデータを生成
-export function buildStageEnemies(
-  stageId: string,
-  useGif = USE_GIF_SPRITES
-): BattleEnemyInstance[] {
-  const battles = STAGE_BATTLES.filter((b) => b.stage_id === stageId).sort(
-    (a, b) => a.battle_order - b.battle_order
-  );
+export function isStageCleared(
+  stageIndex: number,
+  player: PlayerState,
+): boolean {
+  return stageIndex + 1 < Math.max(1, player.highestFloor);
+}
 
-  return battles.map((b) => {
-    const master: EnemyDefinition | undefined = ENEMIES_BY_ID[b.enemy_id];
-    if (!master) {
-      throw new Error(`Unknown enemy_id in STAGE_BATTLES: ${b.enemy_id}`);
-    }
-
-    const levelScale = 1 + (b.enemy_level - 1) * 0.15;
-    const maxHp = Math.round(master.base_max_hp * levelScale);
-
-    return {
-      battle_order: b.battle_order,
-      enemy_id: master.enemy_id,
-      name: master.name,
-      image_url: resolveEnemyImageUrl(master.image_url, useGif),
-      level: b.enemy_level,
-      max_hp: maxHp,
-      current_hp: maxHp,
-      attack: Math.round(master.base_attack * levelScale),
-      defense: Math.round(master.base_defense * levelScale),
-      is_boss: b.battle_order === 3,
-    };
+export function markStageCleared(stageIndex: number): void {
+  const current = loadPlayer();
+  const nextFloor = Math.max(current.highestFloor, stageIndex + 2);
+  savePlayer({
+    ...current,
+    highestFloor: nextFloor,
   });
 }
 
-// クリア時のリザルト計算（MVP・ダメージランキング・報酬）
+export function buildStageEnemies(stage: StageMaster): BattleEnemyInstance[] {
+  const battles = stage.battles ?? [];
+  if (battles.length > 0) {
+    return battles.map((b, idx) => {
+      const lv = Math.max(1, b.enemy_level);
+      const scale = 1 + (lv - 1) * 0.15;
+      const baseHp = b.enemy?.base_max_hp ?? 80;
+      const baseAtk = b.enemy?.base_attack ?? 14;
+      const baseDef = b.enemy?.base_defense ?? 6;
+      const maxHp = Math.round(baseHp * scale);
+
+      return {
+        enemy_id: b.enemy_id,
+        name: b.enemy?.name ?? `モンスター Lv.${lv}`,
+        level: lv,
+        max_hp: maxHp,
+        current_hp: maxHp,
+        attack: Math.round(baseAtk * scale),
+        defense: Math.round(baseDef * scale),
+        image_url: b.enemy?.image_url ?? "/img/slime.png",
+        is_boss: b.battle_order === 3 || idx === battles.length - 1,
+      };
+    });
+  }
+
+  return [
+    {
+      enemy_id: "slime_fallback",
+      name: "ダストスライム",
+      level: 1,
+      max_hp: 80,
+      current_hp: 80,
+      attack: 14,
+      defense: 6,
+      image_url: "/img/slime.png",
+      is_boss: false,
+    },
+  ];
+}
+
 export function createStageClearResult(
   stage: StageMaster,
-  damageRecords: DamageRecord[]
+  stageIndex: number,
+  records: DamageRecord[],
+  gameData?: GameData | null,
 ): StageClearResult {
-  const sortedRanking = [...damageRecords].sort(
-    (a, b) => b.total_damage - a.total_damage
-  );
+  const orderNum = stageIndex + 1;
+  const earnedGold = 100 + orderNum * 50;
 
-  const dropItems = stage.drop_items.map((item) => ({ ...item }));
-  const earnedEnhanceMaterials = dropItems.reduce(
-    (sum, item) => (isEnhanceMaterialItem(item) ? sum + item.quantity : sum),
-    0
+  const earnedItems: EarnedItemRecord[] = [
+    {
+      item_id: "enhance_material",
+      name: "強化素材",
+      quantity: Math.max(1, stage.chapter),
+      is_material: true,
+    },
+  ];
+
+  const itemsPool = gameData?.itemList ?? [];
+  if (itemsPool.length > 0) {
+    const dropItem = itemsPool[stageIndex % itemsPool.length];
+    earnedItems.push({
+      item_id: dropItem.item_id,
+      name: dropItem.name,
+      quantity: 1,
+    });
+  }
+
+  const sortedRanking = [...records].sort(
+    (a, b) => b.total_damage - a.total_damage,
   );
 
   return {
     stage,
-    earned_gold: stage.base_gold_reward,
-    earned_enhance_materials: earnedEnhanceMaterials,
-    earned_items: dropItems,
+    earned_gold: earnedGold,
+    earned_items: earnedItems,
     damage_ranking: sortedRanking,
   };
 }
