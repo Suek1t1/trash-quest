@@ -297,152 +297,83 @@ export async function syncPlayerFromDb(): Promise<PlayerState> {
 export async function persistPlayerToDb(next: PlayerState): Promise<void> {
   const playerId = await getCurrentUserId();
 
-  const [playerUpsertRes, walletUpsertRes, statsUpsertRes] = await Promise.all([
-    supabase.from("players").upsert(
-      {
-        player_id: playerId,
-        player_name: next.playerName,
-        favorite_player_character_id: next.favoritePlayerCharacterId,
-        player_level: next.playerLevel,
-        player_exp: next.playerExp,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "player_id" },
-    ),
-    supabase.from("player_wallets").upsert(
-      {
-        player_id: playerId,
-        gold: next.gold,
-        enhance_materials: next.enhanceMaterials,
-      },
-      { onConflict: "player_id" },
-    ),
-    supabase.from("player_stats").upsert(
-      {
-        player_id: playerId,
-        highest_floor: next.highestFloor,
-        total_cleanups: next.stats.totalCleanups,
-        total_trash_collected: next.stats.totalTrashCollected,
-        total_gacha_pulls: next.stats.totalGachaPulls,
-        total_enhancements: next.stats.totalEnhancements,
-      },
-      { onConflict: "player_id" },
-    ),
-  ]);
-
-  throwIfError(playerUpsertRes.error, "プレイヤー基本情報の保存に失敗しました");
-  throwIfError(walletUpsertRes.error, "ウォレット情報の保存に失敗しました");
-  throwIfError(statsUpsertRes.error, "統計情報の保存に失敗しました");
-
-  // player_characters の同期
-  for (const charId of next.ownedCharacterIds) {
+  const charactersPayload = next.ownedCharacterIds.map((charId) => {
     const slotIndex = next.partyIds.indexOf(charId);
     const partySlot = slotIndex >= 0 ? slotIndex + 1 : null;
-    const existingRowId = next.characterRowIds[charId];
+    const rowId = next.characterRowIds[charId] ?? crypto.randomUUID();
+    next.characterRowIds[charId] = rowId;
 
-    const payload = {
-      player_id: playerId,
+    return {
+      id: rowId,
       character_id: charId,
       count: next.characterCounts[charId] ?? 1,
       level: next.characterLevels[charId] ?? 1,
       exp: next.characterExps[charId] ?? 0,
       party_slot: partySlot,
     };
+  });
 
-    if (existingRowId) {
-      const { error } = await supabase
-        .from("player_characters")
-        .update(payload)
-        .eq("id", existingRowId);
-      throwIfError(error, `キャラクター(${charId})の更新に失敗しました`);
-    } else {
-      const newRowId = crypto.randomUUID();
-      next.characterRowIds[charId] = newRowId;
-      const { error } = await supabase
-        .from("player_characters")
-        .insert({ id: newRowId, ...payload });
-      throwIfError(error, `キャラクター(${charId})の追加に失敗しました`);
-    }
-  }
-
-  // player_inventory の同期
-  const { data: existingInv, error: invFetchError } = await supabase
-    .from("player_inventory")
-    .select("id, item_id")
-    .eq("player_id", playerId);
-  throwIfError(invFetchError, "インベントリ同期前の取得に失敗しました");
-
-  const invRowMap = new Map(
-    (existingInv ?? []).map((r) => [r.item_id, r.id]),
+  const inventoryPayload = Object.entries(next.inventory).map(
+    ([itemId, quantity]) => ({
+      item_id: itemId,
+      quantity,
+    }),
   );
 
-  for (const [itemId, qty] of Object.entries(next.inventory)) {
-    const rowId = invRowMap.get(itemId);
-    if (rowId) {
-      const { error } = await supabase
-        .from("player_inventory")
-        .update({ quantity: qty })
-        .eq("id", rowId);
-      throwIfError(error, `アイテム(${itemId})の更新に失敗しました`);
-    } else if (qty > 0) {
-      const { error } = await supabase.from("player_inventory").insert({
-        player_id: playerId,
-        item_id: itemId,
-        quantity: qty,
-      });
-      throwIfError(error, `アイテム(${itemId})の追加に失敗しました`);
-    }
-  }
+  const { error } = await supabase.rpc("save_player_state", {
+    p_player_id: playerId,
+    p_player_name: next.playerName,
+    p_favorite_player_character_id: next.favoritePlayerCharacterId,
+    p_player_level: next.playerLevel,
+    p_player_exp: next.playerExp,
+    p_gold: next.gold,
+    p_enhance_materials: next.enhanceMaterials,
+    p_highest_floor: next.highestFloor,
+    p_total_cleanups: next.stats.totalCleanups,
+    p_total_trash_collected: next.stats.totalTrashCollected,
+    p_total_gacha_pulls: next.stats.totalGachaPulls,
+    p_total_enhancements: next.stats.totalEnhancements,
+    p_characters: charactersPayload,
+    p_inventory: inventoryPayload,
+    p_claimed_achievement_ids: next.claimedAchievementIds,
+  });
 
-  // player_achievements の同期
-  if (next.claimedAchievementIds.length > 0) {
-    const { data: existingAch, error: achFetchError } = await supabase
-      .from("player_achievements")
-      .select("achievement_id")
-      .eq("player_id", playerId);
-    throwIfError(achFetchError, "実績同期前の取得に失敗しました");
-
-    const claimedSet = new Set(
-      (existingAch ?? []).map((r) => r.achievement_id),
-    );
-    const toInsert = next.claimedAchievementIds
-      .filter((id) => !claimedSet.has(id))
-      .map((achievement_id) => ({
-        player_id: playerId,
-        achievement_id,
-      }));
-
-    if (toInsert.length > 0) {
-      const { error } = await supabase
-        .from("player_achievements")
-        .insert(toInsert);
-      throwIfError(error, "実績情報の保存に失敗しました");
-    }
-  }
+  throwIfError(error, "プレイヤーデータのトランザクション保存に失敗しました");
 }
 
 export function savePlayer(next: PlayerState): void {
+  // 新規獲得キャラの行IDをローカルキャッシュ保存前に確定させておく
+  const normalized: PlayerState = {
+    ...next,
+    characterRowIds: { ...next.characterRowIds },
+  };
+  for (const charId of normalized.ownedCharacterIds) {
+    if (!normalized.characterRowIds[charId]) {
+      normalized.characterRowIds[charId] = crypto.randomUUID();
+    }
+  }
+
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(normalized));
     window.dispatchEvent(new Event(PLAYER_UPDATED_EVENT));
   }
 
-  void persistPlayerToDb(next)
+  void persistPlayerToDb(normalized)
     .then(() => {
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(PENDING_SYNC_KEY);
       }
     })
     .catch((err) => {
-      const normalized =
+      const normalizedErr =
         err instanceof Error
           ? err
           : new Error("セーブデータのDB保存に失敗しました");
-      console.error("[savePlayer] DB同期エラー:", normalized);
+      console.error("[savePlayer] DB同期エラー:", normalizedErr);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(PENDING_SYNC_KEY, "1");
         window.dispatchEvent(
-          new CustomEvent(PLAYER_SAVE_ERROR_EVENT, { detail: normalized }),
+          new CustomEvent(PLAYER_SAVE_ERROR_EVENT, { detail: normalizedErr }),
         );
       }
     });
