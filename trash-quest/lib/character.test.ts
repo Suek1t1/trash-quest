@@ -1,105 +1,106 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { evaluateAchievements } from "./achievements.ts";
-import { CHARACTER_IDS } from "./data/characters.ts";
-import { calculateDamage, drawItem, FLOORS, ITEM_IDS } from "./game.ts";
+import { drawItem, ITEM_IDS } from "./game.ts";
 import {
-  applyQuestReward,
+  addPlayerExp,
   buyItem,
-  claimAchievement,
-  DEFAULT_PLAYER,
-  enhanceCharacter,
+  getCharacterStats,
+  INITIAL_PLAYER,
+  updatePartyIds,
+  updatePlayerName,
   type PlayerState,
 } from "./player.ts";
+import type { GameData } from "./use-game-data.ts";
 
-const demoLevels = [
-  ...Array(7).fill("lv1"),
-  ...Array(14).fill("lv2"),
-  ...Array(5).fill("lv3"),
-  ...Array(2).fill("lv4"),
-] as const;
+const mockGameData: GameData = {
+  characters: {
+    hero: {
+      character_id: "hero",
+      name: "勇者",
+      image_url: "/img/hero.png",
+      base_max_hp: 100,
+      base_max_mp: 30,
+      base_attack: 20,
+      base_defense: 10,
+      skills: ["slash", "ultimate_slash"],
+    },
+  },
+  characterList: [],
+  skills: {
+    slash: {
+      skill_id: "slash",
+      name: "スラッシュ",
+      mp_cost: 5,
+      power: 25,
+      unlock_level: 1,
+    },
+    ultimate_slash: {
+      skill_id: "ultimate_slash",
+      name: "究極斬り",
+      mp_cost: 15,
+      power: 60,
+      unlock_level: 5,
+    },
+  },
+  items: {},
+  itemList: [],
+  enemies: {},
+  gachas: [],
+  stages: [],
+  achievements: [],
+  banners: [],
+};
 
-test("the demo cleanup awards gold, enhance materials, player EXP, and updates stats", () => {
-  const reward = applyQuestReward(DEFAULT_PLAYER, [...demoLevels], "potion");
+test("addPlayerExp levels up the player and recalculates next EXP threshold", () => {
+  const updated = addPlayerExp(INITIAL_PLAYER, 150);
 
-  assert.equal(reward.earnedExp, 1775);
-  assert.equal(reward.earnedGold, 710);
-  assert.equal(reward.earnedMaterials, 18);
-  assert.equal(reward.earnedPlayerExp, 177);
-  assert.equal(reward.player.gold, 1661 + 710);
-  assert.equal(reward.player.enhanceMaterials, 5 + 18);
-  assert.equal(reward.player.playerLevel, 2);
-  assert.equal(reward.player.stats.totalCleanups, 1);
-  assert.equal(reward.player.stats.totalTrashCollected, 28);
-  assert.equal(reward.player.inventory.potion, 1);
+  assert.equal(updated.playerLevel, 2);
+  assert.equal(updated.playerExp, 50);
+  assert.equal(updated.playerExpToNext, 125);
 });
 
-test("enhancing a character raises level and unlocks skills", () => {
-  const withMaterials = { ...DEFAULT_PLAYER, enhanceMaterials: 20 };
-  const enhanced = enhanceCharacter(withMaterials, "hero", 18);
+test("getCharacterStats scales stats with level and duplicates and unlocks skills", () => {
+  const lv1Stats = getCharacterStats(INITIAL_PLAYER, "hero", mockGameData);
+  assert.equal(lv1Stats.level, 1);
+  assert.equal(lv1Stats.maxHp, 100);
+  assert.equal(lv1Stats.attack, 20);
+  assert.deepEqual(lv1Stats.skills, ["slash"]);
 
-  assert.ok(enhanced);
-  assert.equal(enhanced.levelsGained, 12);
-  assert.equal(enhanced.after.level, 13);
-  assert.deepEqual(enhanced.unlockedSkills, ["boa"]);
-  assert.equal(enhanced.player.enhanceMaterials, 2);
+  const poweredPlayer: PlayerState = {
+    ...INITIAL_PLAYER,
+    characterLevels: { hero: 6 },
+    characterCounts: { hero: 3 },
+  };
+  const lv6Stats = getCharacterStats(poweredPlayer, "hero", mockGameData);
+
+  assert.equal(lv6Stats.level, 6);
+  assert.equal(lv6Stats.maxHp, 180);
+  assert.equal(lv6Stats.maxMp, 54);
+  assert.equal(lv6Stats.attack, 36);
+  assert.equal(lv6Stats.defense, 18);
+  assert.deepEqual(lv6Stats.skills, ["slash", "ultimate_slash"]);
 });
 
-test("achievement for raising 5 characters to level 100 awards 3000 gold", () => {
-  const counts = { ...DEFAULT_PLAYER.characterCounts };
-  const progress = { ...DEFAULT_PLAYER.characterProgress };
-
-  // 5体のキャラクターを所持＆Lv100に設定
-  CHARACTER_IDS.slice(0, 5).forEach((id) => {
-    counts[id] = 1;
-    progress[id] = { level: 100, exp: 0 };
-  });
-
-  const veteranPlayer: PlayerState = {
-    ...DEFAULT_PLAYER,
-    characterCounts: counts,
-    characterProgress: progress,
-    ownedCharacterIds: CHARACTER_IDS.slice(0, 5),
+test("updatePartyIds deduplicates, caps at 4 members, and falls back to first owned character", () => {
+  const player: PlayerState = {
+    ...INITIAL_PLAYER,
+    ownedCharacterIds: ["c1", "c2", "c3", "c4", "c5"],
   };
 
-  const beforeClaim = evaluateAchievements(veteranPlayer).find(
-    (a) => a.id === "char_lv100_5",
-  );
-  assert.ok(beforeClaim);
-  assert.equal(beforeClaim.isCompleted, true);
-  assert.equal(beforeClaim.isClaimed, false);
+  const updated = updatePartyIds(player, ["c1", "c1", "c2", "c3", "c4", "c5"]);
+  assert.deepEqual(updated.partyIds, ["c1", "c2", "c3", "c4"]);
 
-  const afterClaim = claimAchievement(veteranPlayer, "char_lv100_5");
-  assert.ok(afterClaim);
-  assert.equal(afterClaim.gold, DEFAULT_PLAYER.gold + 3000);
-  assert.ok(afterClaim.claimedAchievementIds.includes("char_lv100_5"));
-
-  // 2重受け取りは不可
-  assert.equal(claimAchievement(afterClaim, "char_lv100_5"), null);
+  const fallback = updatePartyIds(player, []);
+  assert.deepEqual(fallback.partyIds, ["c1"]);
 });
 
-function winsWithoutItems(
-  player: typeof DEFAULT_PLAYER,
-  enemy: (typeof FLOORS)[number],
-): boolean {
-  const turnsToWin = Math.ceil(
-    enemy.maxHp / calculateDamage(player.attack, enemy.defense),
-  );
-  const hitsToLose = Math.ceil(
-    player.maxHp / calculateDamage(enemy.attack, player.defense),
-  );
-  return turnsToWin <= hitsToLose;
-}
+test("updatePlayerName trims whitespace, limits to 12 chars, and ignores blank input", () => {
+  const renamed = updatePlayerName(INITIAL_PLAYER, "  とても長いプレイヤーの名前テスト  ");
+  assert.equal(renamed.playerName, "とても長いプレイヤーの名");
 
-test("enhancing changes the reachable dungeon floor", () => {
-  const withMaterials = { ...DEFAULT_PLAYER, enhanceMaterials: 20 };
-  const enhanced = enhanceCharacter(withMaterials, "hero", 18)!.player;
-
-  assert.equal(winsWithoutItems(DEFAULT_PLAYER, FLOORS[0]), false);
-  assert.equal(winsWithoutItems(enhanced, FLOORS[0]), true);
-  assert.equal(winsWithoutItems(enhanced, FLOORS[1]), true);
-  assert.equal(winsWithoutItems(enhanced, FLOORS[2]), false);
+  const unchanged = updatePlayerName(INITIAL_PLAYER, "   ");
+  assert.equal(unchanged.playerName, INITIAL_PLAYER.playerName);
 });
 
 test("item draw covers every item from the first to the last", () => {
@@ -113,20 +114,20 @@ test("item draw covers every item from the first to the last", () => {
 });
 
 test("buying an item spends gold and adds it to the inventory", () => {
-  const purchased = buyItem(DEFAULT_PLAYER, "potion", 250);
+  const purchased = buyItem(INITIAL_PLAYER, "potion", 250);
 
   assert.ok(purchased);
-  assert.equal(purchased.gold, 1411);
+  assert.equal(purchased.gold, 250);
   assert.deepEqual(purchased.inventory, {
-    ...DEFAULT_PLAYER.inventory,
+    ...INITIAL_PLAYER.inventory,
     potion: 1,
   });
 });
 
 test("an item cannot be bought without enough gold", () => {
-  const player = { ...DEFAULT_PLAYER, gold: 99 };
+  const player: PlayerState = { ...INITIAL_PLAYER, gold: 99 };
 
   assert.equal(buyItem(player, "herb", 100), null);
   assert.equal(player.gold, 99);
-  assert.equal(player.inventory.herb, 0);
+  assert.equal(player.inventory.herb ?? 0, 0);
 });

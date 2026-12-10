@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import homeSpotsJson from "@/lib/data/home-spots.json";
+import homeSpotsJson from "@/public/home-spots.json";
 import { evaluateAchievements } from "@/lib/achievements";
-import { getActiveBanners } from "@/lib/data/banners";
-import { CHARACTERS, type CharacterId } from "@/lib/data/characters";
-import { drawItem, ITEMS, type ItemId } from "@/lib/game";
-import { addPlayerExp, savePlayer } from "@/lib/player";
+import {
+  addPlayerExp,
+  savePlayer,
+} from "@/lib/player";
+import { useGameData } from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
 type HomeSpot = {
@@ -19,14 +20,13 @@ type HomeSpot = {
 
 type PlacedCharacter = {
   spotId: string;
-  characterId: CharacterId;
+  characterId: string;
   x: number;
   y: number;
   hasBubble: boolean;
 };
 
 const SPOTS = homeSpotsJson as HomeSpot[];
-const ACTIVE_BANNERS = getActiveBanners();
 
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
@@ -39,6 +39,7 @@ function shuffleArray<T>(items: T[]): T[] {
 
 export default function HomePage() {
   const player = usePlayer();
+  const { data: gameData } = useGameData();
   const stageRef = useRef<HTMLDivElement>(null);
 
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -62,31 +63,54 @@ export default function HomePage() {
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
+  const activeBanners = gameData?.banners ?? [];
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     window.setTimeout(() => setToastMessage(""), 2400);
   };
 
-  // 所持キャラをスポットJSONからランダム配置（キャラ名は表示しない）
+  // 所持キャラをスポットJSONからランダム配置
+  // 2. 配置用 useEffect を以下に差し替え
+  const ownedKey = player.ownedCharacterIds.join(",");
+
   useEffect(() => {
-    const shuffledSpots = shuffleArray(SPOTS);
-    const owned =
-      player.ownedCharacterIds.length > 0
-        ? player.ownedCharacterIds
-        : (["hero"] as CharacterId[]);
+    const owned = player.ownedCharacterIds;
+    if (owned.length === 0) return;
 
-    const assigned: PlacedCharacter[] = owned
-      .slice(0, shuffledSpots.length)
-      .map((characterId, idx) => ({
-        spotId: shuffledSpots[idx].id,
-        characterId,
-        x: shuffledSpots[idx].x,
-        y: shuffledSpots[idx].y,
-        hasBubble: idx === 0,
-      }));
+    setPlacedChars((prev) => {
+      // すでに配置済みのキャラがいれば位置と吹き出し状態をそのまま維持
+      const existingMap = new Map(prev.map((c) => [c.characterId, c]));
+      const usedSpotIds = new Set(prev.map((c) => c.spotId));
+      const freeSpots = shuffleArray(
+        SPOTS.filter((s) => !usedSpotIds.has(s.id)),
+      );
 
-    setPlacedChars(assigned);
-  }, [player.ownedCharacterIds]);
+      let freeIdx = 0;
+      const next: PlacedCharacter[] = [];
+
+      for (let i = 0; i < owned.length; i += 1) {
+        const characterId = owned[i];
+        const existing = existingMap.get(characterId);
+        if (existing) {
+          next.push(existing);
+        } else if (freeIdx < freeSpots.length) {
+          const spot = freeSpots[freeIdx];
+          freeIdx += 1;
+          next.push({
+            spotId: spot.id,
+            characterId,
+            x: spot.x,
+            y: spot.y,
+            hasBubble: prev.length === 0 && i === 0,
+          });
+        }
+      }
+
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownedKey]);
 
   // 一定間隔でランダムなキャラに「！」吹き出しを出現
   useEffect(() => {
@@ -111,18 +135,19 @@ export default function HomePage() {
 
   // イベントバナー自動切り替え
   useEffect(() => {
-    if (ACTIVE_BANNERS.length <= 1) return;
+    if (activeBanners.length <= 1) return;
     const timer = window.setInterval(() => {
-      setBannerIndex((prev) => (prev + 1) % ACTIVE_BANNERS.length);
+      setBannerIndex((prev) => (prev + 1) % activeBanners.length);
     }, 4500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [activeBanners.length]);
 
   const claimableCount = useMemo(
     () =>
-      evaluateAchievements(player).filter((a) => a.isCompleted && !a.isClaimed)
-        .length,
-    [player],
+      evaluateAchievements(player, gameData?.achievements ?? []).filter(
+        (a) => a.isCompleted && !a.isClaimed,
+      ).length,
+    [player, gameData?.achievements],
   );
 
   const clampPan = (nextX: number, nextY: number) => {
@@ -174,7 +199,9 @@ export default function HomePage() {
     );
 
     const roll = Math.random();
-    if (roll < 0.4) {
+    const itemPool = gameData?.itemList ?? [];
+
+    if (roll < 0.4 || itemPool.length === 0) {
       const bonusGold = 120;
       savePlayer(
         addPlayerExp({ ...player, gold: player.gold + bonusGold }, 15),
@@ -190,18 +217,21 @@ export default function HomePage() {
       );
       showToast(`💬 ${charName}から「強化素材 ×${bonusMat}」をもらった！`);
     } else {
-      const itemId = drawItem();
+      const pickedItem =
+        itemPool[Math.floor(Math.random() * itemPool.length)];
       const nextInv = {
         ...player.inventory,
-        [itemId]: (player.inventory[itemId] ?? 0) + 1,
+        [pickedItem.item_id]: (player.inventory[pickedItem.item_id] ?? 0) + 1,
       };
       savePlayer(addPlayerExp({ ...player, inventory: nextInv }, 15));
-      showToast(`💬 ${charName}から「${ITEMS[itemId].name}」をもらった！`);
+      showToast(`💬 ${charName}から「${pickedItem.name}」をもらった！`);
     }
   };
 
   const activeBanner =
-    ACTIVE_BANNERS[bannerIndex % Math.max(1, ACTIVE_BANNERS.length)];
+    activeBanners.length > 0
+      ? activeBanners[bannerIndex % activeBanners.length]
+      : null;
 
   return (
     <div
@@ -211,7 +241,7 @@ export default function HomePage() {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* ドラッグ移動できる箱庭マップレイヤー（最背景は空色のため透過部分が空になる） */}
+      {/* ドラッグ移動できる箱庭マップレイヤー */}
       <div
         style={{
           ...styles.worldLayer,
@@ -226,7 +256,11 @@ export default function HomePage() {
         />
 
         {placedChars.map((item) => {
-          const charDef = CHARACTERS[item.characterId] ?? CHARACTERS.hero;
+          const charMaster = gameData?.characters[item.characterId];
+          const charName = charMaster?.name ?? item.characterId;
+          const charImage =
+            charMaster?.image_url ?? `/img/${item.characterId}.png`;
+
           return (
             <div
               key={`${item.spotId}-${item.characterId}`}
@@ -240,14 +274,14 @@ export default function HomePage() {
                 <button
                   type="button"
                   style={styles.exclaimBubble}
-                  onClick={() => handleBubbleClaim(item.spotId, charDef.name)}
+                  onClick={() => handleBubbleClaim(item.spotId, charName)}
                   aria-label="吹き出しを受け取る"
                 >
                   ！
                 </button>
               )}
               <img
-                src={charDef.image}
+                src={charImage}
                 alt=""
                 draggable={false}
                 style={styles.placedCharSprite}
@@ -259,7 +293,7 @@ export default function HomePage() {
 
       {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
 
-      {/* 左上：コンパクトなプロフィールバッジ（人マーク＋プレイヤーレベルのみ → /profileへ） */}
+      {/* 左上：コンパクトなプロフィールバッジ */}
       <div style={styles.topLeftHud}>
         <Link
           href="/profile"
@@ -271,7 +305,7 @@ export default function HomePage() {
         </Link>
       </div>
 
-      {/* 右上：長めの通貨バー（左揃え数値）＋固定比率イベントバナー */}
+      {/* 右上：通貨バー＋イベントバナー */}
       <div style={styles.topRightHud}>
         <div style={styles.currencyBar}>
           <div style={styles.currencySlot}>
@@ -294,55 +328,32 @@ export default function HomePage() {
           </button>
         </div>
 
-        {/* 固定比率のイベントバナー */}
         {activeBanner && (
           <div style={styles.bannerSection}>
             <Link href={activeBanner.href} style={styles.bannerFrame}>
-              {activeBanner.imageUrl ? (
-                <img
-                  src={activeBanner.imageUrl}
-                  alt={activeBanner.title}
-                  style={styles.bannerImage}
-                />
-              ) : (
-                <div
-                  style={{
-                    ...styles.bannerPlaceholder,
-                    borderColor: activeBanner.accent,
-                  }}
-                >
-                  <span
-                    style={{
-                      ...styles.bannerBadge,
-                      backgroundColor: activeBanner.accent,
-                    }}
-                  >
-                    {activeBanner.badge}
-                  </span>
-                  <div style={styles.bannerTitle}>{activeBanner.title}</div>
-                  <div style={styles.bannerSubtitle}>
-                    {activeBanner.subtitle}
-                  </div>
-                </div>
-              )}
+              <img
+                src={activeBanner.image_url}
+                alt={activeBanner.title}
+                style={styles.bannerImage}
+              />
             </Link>
             <div style={styles.bannerDots}>
-              {ACTIVE_BANNERS.map((slide, idx) => (
-                <button
-                  key={slide.id}
-                  type="button"
-                  aria-label={`バナー${idx + 1}`}
-                  onClick={() => setBannerIndex(idx)}
-                  style={{
-                    ...styles.dotButton,
-                    backgroundColor:
-                      idx === bannerIndex ? "#ffe066" : "rgba(255,255,255,0.45)",
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+              {activeBanners.map((slide, idx) => (
+            <button
+              key={slide.banner_id}
+              type="button"
+              aria-label={`バナー${idx + 1}`}
+              onClick={() => setBannerIndex(idx)}
+              style={{
+                ...styles.dotButton,
+                backgroundColor:
+                  idx === bannerIndex ? "#ffe066" : "rgba(255,255,255,0.45)",
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    )}
       </div>
 
       {/* 左側：ミッション・お知らせ */}
@@ -364,7 +375,7 @@ export default function HomePage() {
         </button>
       </div>
 
-      {/* 左下：ガチャ・ショップ・パーティ・強化（大アイコン＋下重ねラベル） */}
+      {/* 左下：ガチャ・ショップ・パーティ・強化 */}
       <nav style={styles.bottomLeftDock} aria-label="サブメニュー">
         <Link href="/gacha" style={styles.dockTile}>
           <span style={styles.bigDockIcon}>🎰</span>
@@ -464,7 +475,6 @@ const styles = {
     width: "100vw",
     height: "100vh",
     overflow: "hidden",
-    // 最背景は空色（透過背景画像が映えるように設定）
     background: "linear-gradient(180deg, #6ec3ff 0%, #a9deff 100%)",
     userSelect: "none" as const,
     touchAction: "none" as const,
@@ -530,7 +540,6 @@ const styles = {
     fontWeight: "bold",
     whiteSpace: "nowrap" as const,
   },
-  // 左上：小型プロフィールバッジ（人マーク＋レベルのみ）
   topLeftHud: {
     position: "fixed" as const,
     top: "10px",
@@ -559,7 +568,6 @@ const styles = {
     color: "#ffe066",
     lineHeight: 1,
   },
-  // 右上：長めの通貨バー（左揃え数値）＆固定比率イベントバナー
   topRightHud: {
     position: "fixed" as const,
     top: "10px",
@@ -622,7 +630,6 @@ const styles = {
     alignItems: "center",
     gap: "4px",
   },
-  // 固定比率（16:6）のバナー枠
   bannerFrame: {
     width: "220px",
     aspectRatio: "3 / 1",
@@ -686,7 +693,6 @@ const styles = {
     border: "1px solid #ffe066",
     cursor: "pointer",
   },
-  // 左サイド：ミッション・お知らせ（大アイコン＋下重ね文字）
   leftSideGroup: {
     position: "fixed" as const,
     left: "10px",
@@ -747,7 +753,6 @@ const styles = {
     placeItems: "center",
     padding: "0 3px",
   },
-  // 左下ドック：コンパクト＆大アイコン＋下重ね文字
   bottomLeftDock: {
     position: "fixed" as const,
     left: "10px",
@@ -793,7 +798,6 @@ const styles = {
     padding: "1px 0",
     lineHeight: 1.1,
   },
-  // 右下ドック：片付け・冒険
   bottomRightDock: {
     position: "fixed" as const,
     right: "10px",
