@@ -5,6 +5,9 @@ import { parseEnv } from "node:util";
 export const appDir = fileURLToPath(new URL("../", import.meta.url));
 
 export function runLocalCli(...args) {
+  if (args.some((arg) => /^--(?:remote|linked|db-url|workdir|stack)(?:=|$)/.test(arg))) {
+    throw new Error("このコマンドはこのリポジトリのローカルスタックだけを操作できます。");
+  }
   const dockerHost = process.env.DOCKER_HOST;
   if (dockerHost && !/^(unix|npipe):\/\/\//.test(dockerHost)) {
     throw new Error("Dockerはローカルのソケットを使用してください。");
@@ -12,14 +15,16 @@ export function runLocalCli(...args) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^(SUPABASE_|PG[A-Z])/.test(name)),
   );
-  const result = spawnSync("supabase", args, { cwd: appDir, env, encoding: "utf8" });
+  const result = spawnSync("supabase", args, { cwd: appDir, env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   if (result.error?.code === "ENOENT") {
     throw new Error("Supabase CLI v3をインストールしてください。");
   }
   if (result.status !== 0) {
     const dockerError = /docker|socket|permission denied/i.test(result.stderr ?? "");
     const cause = dockerError ? "Docker Desktopの起動とソケットへのアクセスを確認してください。" : "ローカルスタックの状態を確認してください。";
-    throw new Error(`Supabase CLIが終了しました (${args.slice(0, 2).join(" ")}、終了コード ${result.status ?? "不明"})。${cause}`);
+    const command = args[0] === "db" ? args.slice(0, 2).join(" ") : args[0];
+    const reason = result.error?.code ?? result.signal ?? result.status ?? "不明";
+    throw new Error(`Supabase CLIを実行できませんでした (${command}、${reason})。${cause}`);
   }
   return result.stdout;
 }
@@ -31,7 +36,7 @@ export function requireCliV3() {
 }
 
 function loopback(value, protocols, label) {
-  const url = value ? URL.parse(value) : null;
+  const url = value && URL.canParse(value) ? new URL(value) : null;
   if (!url || !protocols.includes(url.protocol) || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
     throw new Error(`ローカルSupabaseが返した ${label} はループバックURLではありません。`);
   }
