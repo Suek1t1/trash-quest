@@ -16,6 +16,7 @@ npm run local:dev
 
 | コマンド | 用途 |
 |---|---|
+| `npm run local:doctor` | Node.js・Supabase CLIのバージョンとローカルスタックの接続情報を確認 |
 | `npm run local:start` | 保存済みのローカルSupabaseを起動 |
 | `npm run local:stop` | データを保持してローカルSupabaseを停止 |
 | `npm run local:dev` | ローカルSupabaseに接続するNext.js開発サーバーを起動 |
@@ -24,4 +25,4 @@ npm run local:dev
 | `npx next typegen && npx tsc --noEmit` | ルート型を生成して型チェック |
 | `npm run local:build` | ローカルの公開接続情報でNext.jsをビルド |
 
-`local:dev` と `local:build` は公開接続情報をローカルCLIから取得するため、手動で `.env.local` を作成する必要はない。Migrationの扱いと確認項目は [Supabaseの手順](supabase/README.md) を参照。
+`local:dev` と `local:build` は公開接続情報をローカルCLIから取得するため、手動で `.env.local` を作成する必要はない。ゲームマスタの取得記録、旧スキーマの検証、管理画面の確認手順は [Supabaseの手順](supabase/README.md) を参照。

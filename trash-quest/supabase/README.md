@@ -6,35 +6,53 @@
 
 起動・停止・セットアップのコマンドは [アプリのREADME](../README.md#ローカル開発) を参照。`config.jsonc` はSupabase CLI v3用で、PostgreSQL 17、公開スキーマ、メール認証、seedの設定を共有する。既に起動中の環境で設定を反映する場合は、作業の切れ目で `npm run local:stop` と `npm run local:start` を実行する。どちらもDBを削除しない。
 
-`npm run local:setup` は現在のローカルDBに対して未適用のMigrationと `seed.sql` を適用する。初期マスタは `local-` で始まるIDを使い、既存の値は上書きしない。空の環境ではスターターキャラクター、スキル、最初のステージ、回復薬、召喚と実績を確認できる。
+`npm run local:setup` は現在のローカルDBに対して未適用のMigrationと `seed.sql` を適用する。マスタの不足分を追加し、既存行の値と、旧seedの `local-*` 行を保持する。
+
+### ゲームマスタのseed
+
+2026年12月13日 22:55:43（JST）に共有Supabaseの `public` から、ゲームマスタの列を明示して読み取り専用で取得した。対象11テーブルの取得漏れはない。プレイヤー、認証、管理者のレコードは取得していない。
+
+| テーブル | 件数 |
+|---|---:|
+| `characters` | 8 |
+| `skills` | 9 |
+| `character_skills` | 19 |
+| `items` | 10 |
+| `enemies` | 3 |
+| `stages` | 3 |
+| `stage_battles` | 9 |
+| `achievements` | 10 |
+| `gachas` | 2 |
+| `gacha_pools` | 14 |
+| `event_banners` | 3 |
+| 合計 | 90 |
+
+- 戦闘の文字列ID 9件を、元IDを種にした固定UUIDへ変換した。スキル紐付けとガチャ枠のIDは元のUUID値を使い、マスタの外部キーも維持する。共有DBに存在しない `created_at` は対象スキーマの既定値に任せる。
+- 画像26参照のうち18参照は、確認した公開StorageのETagと一致するGit管理済みの `/img/...` に置き換えた。残るキャラクターGIF 8件は公開バケットに存在し、公開URLのまま参照する。GIFのバイナリは収録していないため、表示にはネット接続が必要。
+- 旧seedは [ブラウザー確認用フィクスチャ](tests/fixtures/admin-smoke.sql) に移した。通常のセットアップはこれを適用しない。レベル1で表示できるテスト用スキルが必要なときは、空の隔離スタックで `db.seed.sql_paths` を `["./tests/fixtures/admin-smoke.sql"]` にして `supabase start` で起動する。そのスタックではゲームマスタを追加する `local:setup` を使わない。
+
+空のローカルDBで `npm run local:setup` を実行し、以下の件数を表と照合する。もう一度セットアップを実行し、件数が変わらず、既存行の編集内容も残ることを確認する。
+
+```bash
+supabase db query --read-only --file supabase/tests/seed-counts.sql
+```
 
 ### 旧スキーマからのMigration検証
 
-以下は別のローカルプロジェクトで行う。通常の開発用DBに旧権限を追加しない。別ディレクトリでSupabase CLIを初期化し、既に起動中の環境とはポートを分ける。`0001`〜`0003` だけを適用した状態で下記の旧権限と列の差分を再現する。その後、残りのMigrationと `seed.sql` をコピーして、検証用ディレクトリで `supabase db push` と `supabase db query --file supabase/seed.sql` を実行する。CLI v3では `--remote` を指定しなければローカルスタックが対象になる。
+別ディレクトリでSupabase CLIを初期化し、空の隔離スタックを用意する。既存のスタックとプロジェクトID・ポートを分け、`db.seed.enabled` を `false` にする。下記はアプリルートから実行し、`$legacy` にそのディレクトリを指定する。CLI v3は `--remote` を指定しない限りローカルスタックを対象にする。
 
-```sql
--- 既存環境の再現用。隔離したローカルDBだけで実行する。
-DO $$
-DECLARE
-  table_name text;
-BEGIN
-  FOR table_name IN
-    SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'
-  LOOP
-    EXECUTE format(
-      'CREATE POLICY %I ON public.%I FOR ALL USING (true) WITH CHECK (true)',
-      'allow_all_' || table_name, table_name
-    );
-    EXECUTE format('GRANT ALL ON TABLE public.%I TO anon, authenticated', table_name);
-  END LOOP;
-END;
-$$;
-
-ALTER TABLE public.skills
-  ALTER COLUMN mp_cost DROP DEFAULT,
-  ALTER COLUMN power DROP DEFAULT,
-  DROP COLUMN created_at;
+```bash
+cp supabase/migrations/000[1-3]_*.sql "$legacy/supabase/migrations/"
+supabase start --workdir "$legacy"
+supabase db query --workdir "$legacy" --file "$PWD/supabase/tests/fixtures/legacy-before-admin.sql"
+cp supabase/migrations/000[4-9]_*.sql "$legacy/supabase/migrations/"
+supabase db push --workdir "$legacy"
+supabase db query --workdir "$legacy" --file "$PWD/supabase/seed.sql"
+supabase db query --workdir "$legacy" --read-only --file "$PWD/supabase/tests/master-permissions.sql"
+supabase db query --workdir "$legacy" --read-only --file "$PWD/supabase/tests/seed-counts.sql"
 ```
+
+フィクスチャは旧ポリシーと列型・制約の差を再現する。既に管理者スキーマやマスタ行がある場合は実行を拒否する。Migration後の権限監査で11行すべて `passed = true` になり、seedの件数が表と一致することを確認する。
 
 ## アカウントの発行・権限付与・剥奪
 
@@ -58,7 +76,14 @@ DELETE FROM private.admin_users WHERE user_id = '<管理者のAuth UUID>';
 
 アプリは `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` にローカルSupabaseのURLと公開キーを設定して起動する。認証情報の値をコミットや共有ログに含めない。
 
-通常はアプリルートで `npm run local:test` を実行する。ローカルの実JWTで11マスタの読み取り、非管理者の書き込み、管理者のCRUD、DB制約と再取得を確認する。専用のテスト管理者の権限を一時的に外して、同じJWTで操作が拒否されることも確認し、最後に権限を戻す。テストで作成したマスタはテスト内で削除する。
+アプリルートで `npm run local:doctor` を使うと、Node.jsとSupabase CLIのバージョン、ローカル接続先を秘密情報なしで確認できる。スナップショット作業時の記録は Node.js 24.10.0 と、インストールパス上のSupabase CLI 3.6.0。
+
+```bash
+supabase db query --read-only --file supabase/tests/master-permissions.sql
+npm run local:test
+```
+
+監査は11マスタのGRANTとRLSを確認する。結合テストは実JWTで11マスタの読み取り、非管理者の操作拒否、管理者のCRUD、セッション更新後の書き込み、DB制約と再取得を確認する。専用のテスト管理者の権限を一時的に外して、同じJWTで操作が拒否されることも確認し、最後に権限を戻す。テストで作成したマスタはテスト内で削除する。
 
 手動で発行したアカウントを使う場合は、次の変数で `npm run test:admin-integration` を実行できる。この場合、テストによる権限の剥奪は行わない。
 
@@ -73,8 +98,8 @@ DELETE FROM private.admin_users WHERE user_id = '<管理者のAuth UUID>';
 
 1. 未認証で `/admin` と `/admin/skills` を開くと管理コンテンツが表示されない。`/admin/login` は開ける。一般アカウントの正しい資格情報でも管理画面には入れない。
 2. 管理者でログインし、再読み込みとトークン更新後も `/admin/skills` が開ける。スキルの新規作成・編集・削除、重複ID、範囲外の数値、別タブで削除したスキルの更新、参照中のスキルの削除を確認する。
-3. seedだけを適用したローカルDBでは、新しいブラウザープロファイルで `/home` からゲストを初期化する。`/rpg` の最初のステージで `local-skill` の表示を確認する。既存のゲストを使う場合は、編成キャラクターに紐付いた習得済みのスキルを選ぶ。
-4. 管理画面でそのスキルの名前または消費MPを編集する。同じブラウザーのゲームタブを再読み込みし、ステージに入り直すと変更が反映される。`trash_quest_guest_user_id` が管理者ログイン・ログアウトの前後で同じことも確認する。
+3. ゲームでは編成キャラクターが習得済みのスキルを選ぶ。ゲームマスタのスキルはレベル13以上で解放される。初期レベルで確認する場合は、ブラウザー確認用フィクスチャを適用した隔離DBでゲストを作り直し、`/rpg` の最初のステージで `local-skill` の表示を確認する。
+4. 管理画面でそのスキルの名前または消費MPを編集する。同じブラウザーのゲームタブを再読み込みし、ステージに入り直すと変更が反映される。実マスタを編集して確認した場合は元の値に戻す。`trash_quest_guest_user_id` が管理者ログイン・ログアウトの前後で同じことも確認する。
 5. 管理者をログアウトし、保護ページへの直アクセスが拒否されることを確認する。テスト管理者で再ログインし、DBから権限を剥奪する。保護ページの再取得と、既に表示していたフォームの送信が拒否されることを確認したら、テスト管理者の権限を戻す。
 
 ## 履歴のない既存DBへの適用
