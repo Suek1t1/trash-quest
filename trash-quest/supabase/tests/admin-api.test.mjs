@@ -87,6 +87,24 @@ test("ローカルのData APIが管理者本人の書き込みだけを許可す
     "未認証の再取得に管理者の編集が反映される");
   assert.equal(fresh.power, 12);
 
+  if (process.env.ADMIN_TEST_MANAGED === "1") {
+    const { managedAdminGrant } = await import("../local-accounts.mjs");
+    const grant = await managedAdminGrant(url.origin, adminLogin.user);
+    try {
+      grant.revoke();
+      assert.equal(succeeded(await admin.rpc("current_user_is_admin"), "権限を剥奪したJWTで権限を再判定"), false);
+
+      const denied = await admin.from("skills").update({ power: 99 }).eq("skill_id", id).select("skill_id");
+      assert.ok(denied.error || denied.data.length === 0, "ログイン済みでも権限剥奪後は更新できない");
+      const unchanged = succeeded(await anon.from("skills").select("power").eq("skill_id", id).single(),
+        "権限剥奪後の更新でマスタが変わらない");
+      assert.equal(unchanged.power, 12);
+    } finally {
+      grant.restore();
+    }
+    assert.equal(succeeded(await admin.rpc("current_user_is_admin"), "テスト用の権限を復元"), true);
+  }
+
   const invalid = await admin.from("skills").update({ unlock_level: 0 }).eq("skill_id", id).select();
   assert.equal(invalid.error?.code, "23514", "DBが範囲外の入力を拒否する");
   const absent = succeeded(await admin.from("skills").update({ power: 1 }).eq("skill_id", `${id}-missing`).select(),

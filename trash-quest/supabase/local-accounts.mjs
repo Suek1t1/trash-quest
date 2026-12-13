@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
-import { runLocalCli } from "./local-stack.mjs";
+import { localStatus, requireCliV3, runLocalCli } from "./local-stack.mjs";
 
 const accountDir = new URL("./.local/", import.meta.url);
 const accountFile = new URL("test-accounts.json", accountDir);
@@ -92,4 +92,16 @@ export async function ensureLocalTestAccounts(local) {
   await ensureUser(authAdmin, makeClient(local.url, local.key).auth, accounts.member, "一般ユーザー");
   grantLocalAdmin(admin.id);
   return accounts;
+}
+
+export async function managedAdminGrant(url, user) {
+  requireCliV3();
+  const accounts = await readAccounts();
+  if (url !== localStatus().url || user.email !== accounts.admin.email || !uuid.test(user.id)) {
+    throw new Error("権限剥奪の検証は、このプロジェクトが生成したローカル管理者に限ります。");
+  }
+  return {
+    revoke: () => runLocalCli("db", "query", `DELETE FROM private.admin_users WHERE user_id = '${user.id}';`),
+    restore: () => grantLocalAdmin(user.id),
+  };
 }

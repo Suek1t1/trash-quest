@@ -33,6 +33,7 @@ try {
         ADMIN_TEST_PASSWORD: admin.password,
         ADMIN_TEST_MEMBER_EMAIL: member.email,
         ADMIN_TEST_MEMBER_PASSWORD: member.password,
+        ADMIN_TEST_MANAGED: "1",
       });
       break;
     }
