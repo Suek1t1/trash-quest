@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/admin/auth";
+import { SkillForm } from "./skill-form";
 
 export default async function AdminSkillsPage() {
   const supabase = await requireAdmin();
@@ -10,6 +11,12 @@ export default async function AdminSkillsPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold">スキル管理</h1>
+      <details className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+        <summary className="cursor-pointer font-medium">スキルを追加</summary>
+        <div className="mt-4">
+          <SkillForm />
+        </div>
+      </details>
       {error && <p role="alert" className="mt-4 text-red-700">スキル一覧を取得できませんでした。</p>}
       {skills?.length === 0 && <p className="mt-4">スキルはまだ登録されていません。</p>}
       {skills && skills.length > 0 && (
