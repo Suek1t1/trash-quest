@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import tsx --import ./lib/test-env.mjs --test lib/character.test.ts lib/battle.test.ts lib/admin/skills.test.ts supabase/tests/local-stack.test.mjs",
+    "test": "node --import tsx --import ./lib/test-env.mjs --test lib/character.test.ts lib/battle.test.ts lib/admin/*.test.ts supabase/tests/local-stack.test.mjs",
     "test:admin-integration": "node --test supabase/tests/admin-api.test.mjs",
     "local:doctor": "node supabase/local.mjs doctor",
     "local:start": "node supabase/local.mjs start",
