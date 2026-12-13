@@ -1,8 +1,16 @@
 import { localStatus, requireCliV3, runLocalCli, runNode } from "./local-stack.mjs";
 
 try {
-  requireCliV3();
-  switch (process.argv[2]) {
+  const command = process.argv[2];
+  if (command === "doctor") console.log(`Node.js ${process.version}`);
+  const cliVersion = requireCliV3();
+  switch (command) {
+    case "doctor": {
+      console.log(`Supabase CLI ${cliVersion}`);
+      const { url } = localStatus();
+      console.log(`Local Supabase ${url} (API・DBともループバック)`);
+      break;
+    }
     case "start":
       runLocalCli("start");
       console.log("Local Supabaseを起動しました。");
@@ -48,7 +56,7 @@ try {
       break;
     }
     default:
-      throw new Error("start、stop、setup、dev、build、test のいずれかを指定してください。");
+      throw new Error("doctor、start、stop、setup、dev、build、test のいずれかを指定してください。");
   }
 } catch (error) {
   console.error(error.message);

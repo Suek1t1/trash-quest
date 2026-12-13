@@ -4,8 +4,35 @@ import { parseEnv } from "node:util";
 
 export const appDir = fileURLToPath(new URL("../", import.meta.url));
 
+export function localCliHint(result) {
+  const output = `${result.stderr ?? ""}\n${result.stdout ?? ""}`;
+  const state = /SQLSTATE\s*(?:[:=]\s*)?([0-9A-Z]{5})\b/.exec(output)?.[1];
+
+  if (result.error?.code === "ENOENT") return "PATHにSupabase CLI v3を用意してください。";
+  if (["EPERM", "EACCES"].includes(result.error?.code)) return "Supabase CLIの実行権限を確認してください。";
+  if (result.error?.code === "ENOBUFS") return "CLI出力が上限を超えました。Dockerの状態を確認してください。";
+  if (/docker\.sock|docker daemon|docker engine|container runtime/i.test(output)) {
+    return "Dockerが起動し、ローカルソケットに接続できるか確認してください。";
+  }
+  if (/address already in use|port is already allocated|port is in use/i.test(output)) {
+    return "ローカルSupabaseで使うポートが他のプロセスと競合しています。";
+  }
+  if (state === "42501") return "ローカルDBがSQLの実行権限を拒否しました (42501)。";
+  if (state === "23503") return "ローカルDBの外部キー制約に違反しました (23503)。";
+  if (state === "23505") return "ローカルDBの一意制約に違反しました (23505)。";
+  if (state === "23514") return "ローカルDBのCHECK制約に違反しました (23514)。";
+  if (state === "42P01" || state === "3F000") return "必要なテーブルまたはスキーマがありません。Migrationの適用状況を確認してください。";
+  if (/migration.*(?:history|not found|versions)|repair the migration/i.test(output)) {
+    return "ローカルDBのMigration履歴とファイルが一致しません。履歴を確認してください。";
+  }
+  if (/is not running|not running supabase|connection refused|failed to connect/i.test(output)) {
+    return "ローカルスタックが起動中で、接続できるか確認してください。";
+  }
+  return "ローカルスタックの診断には npm run local:doctor を使えます。";
+}
+
 export function runLocalCli(...args) {
-  if (args.some((arg) => /^--(?:remote|linked|db-url|workdir|stack)(?:=|$)/.test(arg))) {
+  if (args.some((arg) => /^--(?:remote|linked|project-ref|db-url|workdir|stack)(?:=|$)/.test(arg))) {
     throw new Error("このコマンドはこのリポジトリのローカルスタックだけを操作できます。");
   }
   const dockerHost = process.env.DOCKER_HOST;
@@ -20,19 +47,19 @@ export function runLocalCli(...args) {
     throw new Error("Supabase CLI v3をインストールしてください。");
   }
   if (result.status !== 0) {
-    const dockerError = /docker|socket|permission denied/i.test(result.stderr ?? "");
-    const cause = dockerError ? "Docker Desktopの起動とソケットへのアクセスを確認してください。" : "ローカルスタックの状態を確認してください。";
     const command = args[0] === "db" ? args.slice(0, 2).join(" ") : args[0];
     const reason = result.error?.code ?? result.signal ?? result.status ?? "不明";
-    throw new Error(`Supabase CLIを実行できませんでした (${command}、${reason})。${cause}`);
+    throw new Error(`Supabase CLIを実行できませんでした (${command}、${reason})。${localCliHint(result)}`);
   }
   return result.stdout;
 }
 
 export function requireCliV3() {
-  if (!/^3\.\d+\.\d+\b/m.test(runLocalCli("--version"))) {
+  const version = /^3\.\d+\.\d+(?:[-+][\w.-]+)?\b/m.exec(runLocalCli("--version"))?.[0];
+  if (!version) {
     throw new Error("このコマンドはSupabase CLI v3を使用します。");
   }
+  return version;
 }
 
 function loopback(value, protocols, label) {
