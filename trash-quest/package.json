@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --env-file-if-exists=.env.local --import tsx --test lib/character.test.ts lib/battle.test.ts"
+    "test": "node --import tsx --import ./lib/test-env.mjs --test lib/character.test.ts lib/battle.test.ts lib/admin/skills.test.ts",
+    "test:admin-integration": "node --test supabase/tests/admin-api.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
