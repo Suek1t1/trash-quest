@@ -1,10 +1,17 @@
 "use client";
 
 import { useActionState } from "react";
-import { deleteSkill } from "@/lib/admin/skill-actions";
+import type { AdminActionState } from "@/lib/admin/fields";
+import { AdminFeedback } from "./admin-fields";
 
-export function DeleteSkillForm({ skillId, name }: { skillId: string; name: string }) {
-  const [state, action, pending] = useActionState(deleteSkill.bind(null, skillId), null);
+export function DeleteMasterForm({
+  remove,
+  name,
+}: {
+  remove: (previous: AdminActionState) => Promise<AdminActionState>;
+  name: string;
+}) {
+  const [state, action, pending] = useActionState(remove, null);
 
   return (
     <details>
@@ -20,7 +27,7 @@ export function DeleteSkillForm({ skillId, name }: { skillId: string; name: stri
         >
           {pending ? "削除中…" : "削除する"}
         </button>
-        {state && <p role="alert" className="text-red-700">{state.message}</p>}
+        <AdminFeedback state={state} />
       </form>
     </details>
   );

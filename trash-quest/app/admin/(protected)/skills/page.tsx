@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/admin/auth";
-import { DeleteSkillForm } from "./delete-skill-form";
+import { deleteSkill } from "@/lib/admin/skill-actions";
+import { DeleteMasterForm } from "../components/delete-master-form";
 import { SkillForm } from "./skill-form";
 
 export default async function AdminSkillsPage({
@@ -56,7 +57,7 @@ export default async function AdminSkillsPage({
                         <SkillForm skill={skill} />
                       </div>
                     </details>
-                    <DeleteSkillForm skillId={skill.skill_id} name={skill.name} />
+                    <DeleteMasterForm remove={deleteSkill.bind(null, skill.skill_id)} name={skill.name} />
                   </td>
                 </tr>
               ))}

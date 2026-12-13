@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "./auth";
-import { isSkillId, readSkillFields, type SkillActionState } from "./skills";
+import { isMasterId, type AdminActionState } from "./fields";
+import { readSkillFields } from "./skills";
 
-export async function createSkill(_previous: SkillActionState, formData: FormData): Promise<SkillActionState> {
+export async function createSkill(_previous: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const supabase = await requireAdmin();
   const skillId = formData.get("skill_id");
-  if (!isSkillId(skillId)) return { status: "error", message: "IDを入力してください。" };
+  if (!isMasterId(skillId)) return { status: "error", message: "IDを入力してください。" };
 
   const input = readSkillFields(formData);
   if ("error" in input) return { status: "error", message: input.error };
@@ -28,11 +29,11 @@ export async function createSkill(_previous: SkillActionState, formData: FormDat
 
 export async function updateSkill(
   skillId: string,
-  _previous: SkillActionState,
+  _previous: AdminActionState,
   formData: FormData,
-): Promise<SkillActionState> {
+): Promise<AdminActionState> {
   const supabase = await requireAdmin();
-  if (!isSkillId(skillId)) return { status: "error", message: "対象のIDが無効です。" };
+  if (!isMasterId(skillId)) return { status: "error", message: "対象のIDが無効です。" };
 
   const input = readSkillFields(formData);
   if ("error" in input) return { status: "error", message: input.error };
@@ -51,9 +52,9 @@ export async function updateSkill(
   return { status: "success", message: "スキルを更新しました。" };
 }
 
-export async function deleteSkill(skillId: string, _previous: SkillActionState): Promise<SkillActionState> {
+export async function deleteSkill(skillId: string, _previous: AdminActionState): Promise<AdminActionState> {
   const supabase = await requireAdmin();
-  if (!isSkillId(skillId)) return { status: "error", message: "対象のIDが無効です。" };
+  if (!isMasterId(skillId)) return { status: "error", message: "対象のIDが無効です。" };
 
   const { data, error } = await supabase
     .from("skills")
