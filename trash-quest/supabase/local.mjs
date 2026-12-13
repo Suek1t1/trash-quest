@@ -11,14 +11,31 @@ try {
       runLocalCli("stop");
       console.log("Local Supabaseを停止しました。データは保持されています。");
       break;
-    case "setup":
+    case "setup": {
       runLocalCli("start");
-      localStatus();
+      const local = localStatus();
       // CLI v3 targets the local stack unless --remote is explicitly passed.
       runLocalCli("db", "push");
       runLocalCli("db", "query", "--file", "supabase/seed.sql");
-      console.log("ローカルのMigrationと初期マスタを確認しました。");
+      const { ensureLocalTestAccounts } = await import("./local-accounts.mjs");
+      await ensureLocalTestAccounts(local);
+      console.log("初期マスタとテストアカウントを用意しました。資格情報は supabase/.local/test-accounts.json にあります。");
       break;
+    }
+    case "test": {
+      const local = localStatus();
+      const { ensureLocalTestAccounts } = await import("./local-accounts.mjs");
+      const { admin, member } = await ensureLocalTestAccounts(local);
+      runNode(["--test", "supabase/tests/admin-api.test.mjs"], {
+        ADMIN_TEST_SUPABASE_URL: local.url,
+        ADMIN_TEST_SUPABASE_KEY: local.key,
+        ADMIN_TEST_EMAIL: admin.email,
+        ADMIN_TEST_PASSWORD: admin.password,
+        ADMIN_TEST_MEMBER_EMAIL: member.email,
+        ADMIN_TEST_MEMBER_PASSWORD: member.password,
+      });
+      break;
+    }
     case "dev":
     case "build": {
       const { url, key } = localStatus();
@@ -30,7 +47,7 @@ try {
       break;
     }
     default:
-      throw new Error("start、stop、setup、dev、build のいずれかを指定してください。");
+      throw new Error("start、stop、setup、dev、build、test のいずれかを指定してください。");
   }
 } catch (error) {
   console.error(error.message);
