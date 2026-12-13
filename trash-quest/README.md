@@ -21,7 +21,7 @@ npm run local:dev
 | `npm run local:stop` | データを保持してローカルSupabaseを停止 |
 | `npm run local:dev` | ローカルSupabaseに接続するNext.js開発サーバーを起動 |
 | `npm test` | Supabaseへの接続が不要な単体テスト |
-| `npm run local:test` | ローカルSupabaseで管理者認可の結合テスト |
+| `npm run local:test` | ローカルSupabaseでマスタの認可・参照制約・Storageの結合テスト |
 | `npx next typegen && npx tsc --noEmit` | ルート型を生成して型チェック |
 | `npm run local:build` | ローカルの公開接続情報でNext.jsをビルド |
 
