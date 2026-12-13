@@ -80,8 +80,11 @@ test("ローカルのData APIが管理者本人の書き込みだけを許可す
     assert.equal(stillPresent.power, skill.power);
   }
 
+  const refreshed = succeeded(await admin.auth.refreshSession(), "管理者のセッションを更新");
+  assert.ok(refreshed.session?.access_token, "更新したアクセストークンを取得");
+  assert.equal(succeeded(await admin.rpc("current_user_is_admin"), "更新後の管理者権限判定"), true);
   const edited = succeeded(await admin.from("skills").update({ power: 12 }).eq("skill_id", id).select().single(),
-    "管理者がスキルを更新");
+    "セッション更新後に管理者がスキルを更新");
   assert.equal(edited.power, 12);
   const fresh = succeeded(await anon.from("skills").select("power").eq("skill_id", id).single(),
     "未認証の再取得に管理者の編集が反映される");
