@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireAdmin } from "./auth";
 import { isSkillId, readSkillFields, type SkillActionState } from "./skills";
 
@@ -48,4 +49,25 @@ export async function updateSkill(
 
   revalidatePath("/admin/skills");
   return { status: "success", message: "スキルを更新しました。" };
+}
+
+export async function deleteSkill(skillId: string, _previous: SkillActionState): Promise<SkillActionState> {
+  const supabase = await requireAdmin();
+  if (!isSkillId(skillId)) return { status: "error", message: "対象のIDが無効です。" };
+
+  const { data, error } = await supabase
+    .from("skills")
+    .delete()
+    .eq("skill_id", skillId)
+    .select("skill_id")
+    .maybeSingle();
+
+  if (error?.code === "23503") {
+    return { status: "error", message: "ほかのデータから参照されているスキルは削除できません。" };
+  }
+  if (error) return { status: "error", message: "スキルを削除できませんでした。" };
+  if (!data) return { status: "error", message: "対象のスキルがないか、削除権限がありません。" };
+
+  revalidatePath("/admin/skills");
+  redirect("/admin/skills?deleted=1");
 }

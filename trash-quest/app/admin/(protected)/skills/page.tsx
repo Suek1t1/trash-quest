@@ -1,8 +1,14 @@
 import { requireAdmin } from "@/lib/admin/auth";
+import { DeleteSkillForm } from "./delete-skill-form";
 import { SkillForm } from "./skill-form";
 
-export default async function AdminSkillsPage() {
+export default async function AdminSkillsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ deleted?: string | string[] }>;
+}) {
   const supabase = await requireAdmin();
+  const { deleted } = await searchParams;
   const { data: skills, error } = await supabase
     .from("skills")
     .select("skill_id, name, mp_cost, power, unlock_level")
@@ -11,6 +17,7 @@ export default async function AdminSkillsPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold">スキル管理</h1>
+      {deleted === "1" && <p role="status" className="mt-3 text-sm text-green-800">スキルを削除しました。</p>}
       <details className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer font-medium">スキルを追加</summary>
         <div className="mt-4">
@@ -40,7 +47,7 @@ export default async function AdminSkillsPage() {
                   <td className="px-4 py-3 tabular-nums">{skill.mp_cost}</td>
                   <td className="px-4 py-3 tabular-nums">{skill.power}</td>
                   <td className="px-4 py-3 tabular-nums">{skill.unlock_level}</td>
-                  <td className="px-4 py-3">
+                  <td className="space-y-2 px-4 py-3">
                     <details>
                       <summary className="cursor-pointer whitespace-nowrap" aria-label={`${skill.name}を編集`}>
                         編集
@@ -49,6 +56,7 @@ export default async function AdminSkillsPage() {
                         <SkillForm skill={skill} />
                       </div>
                     </details>
+                    <DeleteSkillForm skillId={skill.skill_id} name={skill.name} />
                   </td>
                 </tr>
               ))}
