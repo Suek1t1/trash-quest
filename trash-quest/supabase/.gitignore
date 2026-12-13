@@ -2,6 +2,7 @@
 .branches
 .temp
 .local/
+/snippets/
 
 # dotenvx
 .env.keys
