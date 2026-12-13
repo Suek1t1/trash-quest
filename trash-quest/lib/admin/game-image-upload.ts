@@ -29,7 +29,8 @@ export async function prepareGameImage(
 
     const uploadedPath = `${folder}/${crypto.randomUUID()}.${kind.extension}`;
     const bucket = supabase.storage.from(gameAssetsBucket);
-    const { error } = await bucket.upload(uploadedPath, file, { contentType: kind.mime, upsert: false });
+    const body = new Blob([file], { type: kind.mime });
+    const { error } = await bucket.upload(uploadedPath, body, { contentType: kind.mime, upsert: false });
     if (error) return { error: "画像をアップロードできませんでした。" };
     return { imageUrl: bucket.getPublicUrl(uploadedPath).data.publicUrl, uploadedPath };
   }
