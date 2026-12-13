@@ -8,7 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --import ./lib/test-env.mjs --test lib/character.test.ts lib/battle.test.ts lib/admin/skills.test.ts",
-    "test:admin-integration": "node --test supabase/tests/admin-api.test.mjs"
+    "test:admin-integration": "node --test supabase/tests/admin-api.test.mjs",
+    "local:start": "node supabase/local.mjs start",
+    "local:stop": "node supabase/local.mjs stop",
+    "local:setup": "node supabase/local.mjs setup",
+    "local:dev": "node supabase/local.mjs dev",
+    "local:build": "node supabase/local.mjs build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
