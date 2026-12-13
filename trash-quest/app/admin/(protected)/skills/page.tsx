@@ -29,6 +29,7 @@ export default async function AdminSkillsPage() {
                 <th scope="col" className="whitespace-nowrap px-4 py-3">消費MP</th>
                 <th scope="col" className="whitespace-nowrap px-4 py-3">威力</th>
                 <th scope="col" className="whitespace-nowrap px-4 py-3">習得レベル</th>
+                <th scope="col" className="px-4 py-3">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -39,6 +40,16 @@ export default async function AdminSkillsPage() {
                   <td className="px-4 py-3 tabular-nums">{skill.mp_cost}</td>
                   <td className="px-4 py-3 tabular-nums">{skill.power}</td>
                   <td className="px-4 py-3 tabular-nums">{skill.unlock_level}</td>
+                  <td className="px-4 py-3">
+                    <details>
+                      <summary className="cursor-pointer whitespace-nowrap" aria-label={`${skill.name}を編集`}>
+                        編集
+                      </summary>
+                      <div className="mt-3 min-w-52">
+                        <SkillForm skill={skill} />
+                      </div>
+                    </details>
+                  </td>
                 </tr>
               ))}
             </tbody>
