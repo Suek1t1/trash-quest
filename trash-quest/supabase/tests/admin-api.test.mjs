@@ -20,7 +20,7 @@ function succeeded(result, operation) {
   return result.data;
 }
 
-test("ローカルのData APIが管理者本人の書き込みだけを許可する", async (t) => {
+async function signedInClients() {
   const url = new URL(setting("ADMIN_TEST_SUPABASE_URL"));
   assert.ok(
     url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname),
@@ -43,6 +43,11 @@ test("ローカルのData APIが管理者本人の書き込みだけを許可す
     password: setting("ADMIN_TEST_PASSWORD"),
   }), "管理者でログイン");
   assert.ok(memberLogin.session && adminLogin.session, "メール認証のセッションを取得");
+  return { url, anon, member, admin, memberLogin, adminLogin };
+}
+
+test("ローカルのData APIが管理者本人の書き込みだけを許可する", async (t) => {
+  const { url, anon, member, admin, memberLogin, adminLogin } = await signedInClients();
 
   assert.ok((await anon.rpc("current_user_is_admin")).error, "未認証では管理者判定RPCを呼べない");
   assert.equal(succeeded(await member.rpc("current_user_is_admin"), "一般ユーザーの権限判定"), false);
@@ -126,4 +131,150 @@ test("ローカルのData APIが管理者本人の書き込みだけを許可す
   const deleted = succeeded(await admin.from("skills").delete().eq("skill_id", id).select("skill_id").single(),
     "管理者が未参照のスキルを削除");
   assert.equal(deleted.skill_id, id);
+});
+
+test("ローカルでアイテム・キャラクター・画像を管理し、参照と権限で保護する", async (t) => {
+  const { url, anon, member, admin, adminLogin } = await signedInClients();
+  const id = `admin-check-${randomUUID()}`;
+  const guestId = `guest-${id}`;
+  const imagePath = `items/${id}.png`;
+  const bucket = "game-assets";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ8GkAAAF8AO0p3Pl7AAAAAElFTkSuQmCC", "base64");
+  const storage = admin.storage.from(bucket);
+  const pngOptions = { contentType: "image/png", upsert: false };
+  const imageUrl = storage.getPublicUrl(imagePath).data.publicUrl;
+  const item = { item_id: id, name: "検証アイテム", description: "", price: 5, heal_hp: 2, heal_mp: 0, image_url: imageUrl };
+  const character = {
+    p_create: true, p_character_id: id, p_name: "検証キャラクター", p_image_url: imageUrl,
+    p_base_max_hp: 10, p_base_max_mp: 8, p_base_attack: 4, p_base_defense: 3, p_skill_ids: [id],
+  };
+  const uploaded = new Set();
+  const skills = [];
+  const created = new Set();
+
+  t.after(async () => {
+    if (created.has("player")) succeeded(await anon.from("players").delete().eq("player_id", guestId), "検証ゲストの後処理");
+    if (created.has("gacha")) succeeded(await admin.from("gachas").delete().eq("gacha_id", id), "検証ガチャの後処理");
+    if (created.has("character")) succeeded(await admin.from("characters").delete().eq("character_id", id), "検証キャラの後処理");
+    if (created.has("item")) succeeded(await admin.from("items").delete().eq("item_id", id), "検証アイテムの後処理");
+    if (skills.length) succeeded(await admin.from("skills").delete().in("skill_id", skills), "検証スキルの後処理");
+    if (uploaded.size) succeeded(await storage.remove([...uploaded]), "検証画像の後処理");
+  });
+
+  for (const [label, client] of [["未認証", anon], ["一般ユーザー", member]]) {
+    const itemWrite = await client.from("items").insert(item);
+    if (!itemWrite.error) created.add("item");
+    assert.ok(itemWrite.error, `${label}はアイテムを追加できない`);
+    const saved = await client.rpc("admin_save_character", character);
+    if (!saved.error) created.add("character");
+    assert.ok(saved.error, `${label}はキャラクター保存RPCを実行できない`);
+    const path = `items/${id}-denied.png`;
+    const write = await client.storage.from(bucket).upload(path, png, pngOptions);
+    if (!write.error) uploaded.add(path);
+    assert.ok(write.error, `${label}は画像をアップロードできない`);
+  }
+
+  for (const [path, body, options] of [
+    [`items/${id}-invalid.txt`, "not an image", { contentType: "text/plain" }],
+    [`items/${id}-large.png`, new Uint8Array(4 * 1024 * 1024 + 1), pngOptions],
+  ]) {
+    const rejected = await storage.upload(path, body, options);
+    if (!rejected.error) uploaded.add(path);
+    assert.ok(rejected.error, "バケットが対象外の形式・サイズを拒否する");
+  }
+
+  succeeded(await storage.upload(imagePath, png, pngOptions), "管理者が画像をアップロード");
+  uploaded.add(imagePath);
+  succeeded(await storage.update(imagePath, png, { contentType: "image/png" }), "管理者が検証画像を更新");
+  const publicResponse = await fetch(imageUrl, { redirect: "error" });
+  assert.equal(publicResponse.status, 200, "公開URLで画像を取得");
+  assert.deepEqual(Buffer.from(await publicResponse.arrayBuffer()), png);
+
+  succeeded(await admin.from("items").insert(item), "管理者がアイテムを追加");
+  created.add("item");
+  assert.equal((await admin.from("items").insert(item)).error?.code, "23505", "同じアイテムIDを拒否");
+  succeeded(await admin.from("items").update({ price: 8 }).eq("item_id", id).select().single(), "管理者がアイテムを更新");
+  const shop = succeeded(await anon.from("items").select("price, image_url").eq("item_id", id).single(), "ショップの再取得");
+  assert.deepEqual(shop, { price: 8, image_url: imageUrl });
+
+  for (const skillId of [id, `${id}-second`]) {
+    succeeded(await admin.from("skills").insert({ skill_id: skillId, name: "紐付け検証", mp_cost: 0, power: 1, unlock_level: 1 }), "紐付け用スキルを追加");
+    skills.push(skillId);
+  }
+  assert.equal(succeeded(await admin.rpc("admin_save_character", character), "管理者が紐付け付きでキャラクターを追加"), id);
+  created.add("character");
+  const edited = { ...character, p_create: false, p_name: "更新済みキャラクター", p_skill_ids: skills };
+  succeeded(await admin.rpc("admin_save_character", edited), "管理者が複数スキルを含めて編集");
+  const invalid = await admin.rpc("admin_save_character", {
+    ...edited, p_name: "保存されない名前", p_skill_ids: [`${id}-missing`],
+  });
+  assert.equal(invalid.error?.code, "23503", "存在しないスキルを拒否");
+  assert.equal((await admin.rpc("admin_save_character", { ...edited, p_character_id: `${id}-missing` })).error?.code, "P0002");
+
+  const visible = succeeded(await anon.from("characters").select("name, image_url").eq("character_id", id).single(), "ゲーム側でキャラクターを再取得");
+  assert.deepEqual(visible, { name: edited.p_name, image_url: imageUrl });
+  const links = succeeded(await anon.from("character_skills").select("skill_id").eq("character_id", id).order("skill_id"), "ゲーム側でスキル紐付けを再取得");
+  assert.deepEqual(links.map(({ skill_id }) => skill_id), [...skills].sort(), "更新失敗時に既存の紐付けも保持");
+
+  for (const [label, client] of [["未認証", anon], ["一般ユーザー", member]]) {
+    const writes = [
+      ["アイテム更新", await client.from("items").update({ price: 99 }).eq("item_id", id).select()],
+      ["アイテム削除", await client.from("items").delete().eq("item_id", id).select()],
+      ["キャラクター更新", await client.from("characters").update({ name: "保存不可" }).eq("character_id", id).select()],
+      ["キャラクター削除", await client.from("characters").delete().eq("character_id", id).select()],
+    ];
+    for (const [action, result] of writes) {
+      assert.ok(result.error || result.data.length === 0, `${label}の${action}を拒否`);
+    }
+    assert.ok((await client.rpc("admin_save_character", edited)).error, `${label}の更新RPCを拒否`);
+    const unauthorizedStorage = client.storage.from(bucket);
+    assert.ok((await unauthorizedStorage.update(imagePath, png, { contentType: "image/png" })).error,
+      `${label}の画像更新を拒否`);
+    const removed = await unauthorizedStorage.remove([imagePath]);
+    assert.ok(removed.error || removed.data.length === 0, `${label}の画像削除を拒否`);
+    assert.equal((await fetch(imageUrl, { redirect: "error" })).status, 200, "画像が削除されていない");
+  }
+
+  succeeded(await anon.from("players").insert({ player_id: guestId, player_name: "参照検証" }), "隔離したゲストを作成");
+  created.add("player");
+  succeeded(await anon.from("player_characters").insert({ id, player_id: guestId, character_id: id }), "所持キャラ参照を作成");
+  succeeded(await anon.from("player_inventory").insert({ player_id: guestId, item_id: id, quantity: 1 }), "所持品参照を作成");
+  assert.equal((await admin.from("characters").delete().eq("character_id", id).select()).error?.code, "23503", "所持キャラ参照で削除を拒否");
+  assert.equal((await admin.from("items").delete().eq("item_id", id).select()).error?.code, "23503", "所持品参照で削除を拒否");
+  succeeded(await anon.from("players").delete().eq("player_id", guestId), "検証ゲストを削除");
+  created.delete("player");
+
+  succeeded(await admin.from("gachas").insert({ gacha_id: id, name: "参照検証", single_cost: 1, multi_cost: 10 }), "検証ガチャを追加");
+  created.add("gacha");
+  succeeded(await admin.from("gacha_pools").insert({ gacha_id: id, character_id: id }), "排出枠参照を作成");
+  assert.equal((await admin.from("characters").delete().eq("character_id", id).select()).error?.code, "23503", "ガチャ枠の連鎖削除を拒否");
+  const pool = succeeded(await anon.from("gacha_pools").select("character_id").eq("gacha_id", id).single(), "ガチャ枠が残る");
+  assert.equal(pool.character_id, id);
+  succeeded(await admin.from("gachas").delete().eq("gacha_id", id), "検証ガチャを削除");
+  created.delete("gacha");
+
+  if (process.env.ADMIN_TEST_MANAGED === "1") {
+    const { managedAdminGrant } = await import("../local-accounts.mjs");
+    const grant = await managedAdminGrant(url.origin, adminLogin.user);
+    try {
+      grant.revoke();
+      const itemWrite = await admin.from("items").update({ price: 99 }).eq("item_id", id).select();
+      assert.ok(itemWrite.error || itemWrite.data.length === 0, "剥奪後はアイテムを更新できない");
+      assert.ok((await admin.rpc("admin_save_character", edited)).error, "剥奪後はキャラクターを保存できない");
+      const path = `items/${id}-revoked.png`;
+      const write = await storage.upload(path, png, pngOptions);
+      if (!write.error) uploaded.add(path);
+      assert.ok(write.error, "剥奪後は画像をアップロードできない");
+    } finally {
+      grant.restore();
+    }
+  }
+
+  const removedCharacter = succeeded(await admin.from("characters").delete().eq("character_id", id).select().single(), "未参照のキャラクターを削除");
+  assert.equal(removedCharacter.character_id, id);
+  created.delete("character");
+  const removedItem = succeeded(await admin.from("items").delete().eq("item_id", id).select().single(), "未参照のアイテムを削除");
+  assert.equal(removedItem.item_id, id);
+  created.delete("item");
+  assert.equal((await fetch(imageUrl, { redirect: "error" })).status, 200, "マスタの削除から画像への連鎖削除はない");
 });
