@@ -80,6 +80,24 @@ export function localStatus() {
   return { url: api.origin, key, secret: status.SECRET_KEY || status.SERVICE_ROLE_KEY };
 }
 
+export function verifyMasterPermissions(output) {
+  let result;
+  try {
+    result = JSON.parse(output);
+  } catch {
+    throw new Error("権限監査の結果を JSON として読み取れませんでした。");
+  }
+  const rows = result?.rows;
+  if (!Array.isArray(rows) || rows.length !== 11) {
+    throw new Error("権限監査には全11マスタの結果が必要です。");
+  }
+  const failed = rows.filter((row) => row?.passed !== true);
+  if (failed.length) {
+    throw new Error(`権限監査で不合格のマスタがあります (${failed.map((row) => row?.name ?? "不明").join("、")})。`);
+  }
+  return rows.length;
+}
+
 export function runNode(args, env) {
   const result = spawnSync(process.execPath, args, {
     cwd: appDir,

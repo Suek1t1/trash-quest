@@ -1,4 +1,4 @@
-import { localStatus, requireCliV3, runLocalCli, runNode } from "./local-stack.mjs";
+import { localStatus, requireCliV3, runLocalCli, runNode, verifyMasterPermissions } from "./local-stack.mjs";
 
 try {
   const command = process.argv[2];
@@ -30,6 +30,16 @@ try {
       console.log("初期マスタとテストアカウントを用意しました。資格情報は supabase/.local/test-accounts.json にあります。");
       break;
     }
+    case "audit": {
+      localStatus();
+      const result = runLocalCli(
+        "db", "query", "--read-only", "--agent", "yes", "--output-format", "json",
+        "--file", "supabase/tests/master-permissions.sql",
+      );
+      const count = verifyMasterPermissions(result);
+      console.log(`全 ${count} マスタの権限監査に合格しました。`);
+      break;
+    }
     case "test": {
       const local = localStatus();
       const { ensureLocalTestAccounts } = await import("./local-accounts.mjs");
@@ -56,7 +66,7 @@ try {
       break;
     }
     default:
-      throw new Error("doctor、start、stop、setup、dev、build、test のいずれかを指定してください。");
+      throw new Error("doctor、start、stop、setup、audit、dev、build、test のいずれかを指定してください。");
   }
 } catch (error) {
   console.error(error.message);

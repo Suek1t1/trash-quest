@@ -13,6 +13,7 @@
     "local:start": "node supabase/local.mjs start",
     "local:stop": "node supabase/local.mjs stop",
     "local:setup": "node supabase/local.mjs setup",
+    "local:audit": "node supabase/local.mjs audit",
     "local:dev": "node supabase/local.mjs dev",
     "local:build": "node supabase/local.mjs build",
     "local:test": "node supabase/local.mjs test"

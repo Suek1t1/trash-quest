@@ -77,14 +77,16 @@ DELETE FROM private.admin_users WHERE user_id = '<管理者のAuth UUID>';
 
 アプリは `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` にローカルSupabaseのURLと公開キーを設定して起動する。認証情報の値をコミットや共有ログに含めない。
 
-アプリルートで `npm run local:doctor` を使うと、Node.jsとSupabase CLIのバージョン、ローカル接続先を秘密情報なしで確認できる。スナップショット作業時の記録は Node.js 24.10.0 と、インストールパス上のSupabase CLI 3.6.0。
+リポジトリルートの `mise run doctor`（アプリルートでは `npm run local:doctor`）で、Node.js と Supabase CLI のバージョン、ローカル接続先を秘密情報なしで確認できる。
 
 ```bash
-supabase db query --read-only --file supabase/tests/master-permissions.sql
+npm run local:audit
 npm run local:test
 ```
 
-監査は11マスタのGRANTとRLSを確認する。結合テストは実JWTで11マスタの読み取り、非管理者の操作拒否、管理者のCRUD、セッション更新後の書き込み、DB制約と再取得を確認する。専用のテスト管理者の権限を一時的に外して、同じJWTで操作が拒否されることも確認し、最後に権限を戻す。テストで作成したマスタはテスト内で削除する。
+上のコマンドはセットアップ済みのローカル環境に対してアプリルートから実行する。`local:audit` は11マスタの GRANT と RLS を読み取り専用で確認し、1件でも不合格、または結果が欠けていればエラーで終了する。リポジトリルートの `mise run check` にも同じ監査が含まれる。
+
+結合テストは実JWTで11マスタの読み取り、非管理者の操作拒否、管理者のCRUD、セッション更新後の書き込み、DB制約と再取得を確認する。専用のテスト管理者の権限を一時的に外して、同じJWTで操作が拒否されることも確認し、最後に権限を戻す。テストで作成したマスタはテスト内で削除する。
 
 手動で発行したアカウントを使う場合は、次の変数で `npm run test:admin-integration` を実行できる。この場合、テストによる権限の剥奪は行わない。
 
