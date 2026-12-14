@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { gameImageModes, type GameAssetFolder, type GameImageMode } from "@/lib/admin/image-fields";
 import { gameImageMimes, isGameImageUrl, validateGameImageFile } from "@/lib/admin/images";
 import { defaultItemImageUrl, getItemImageUrl } from "@/lib/item-image";
+import { useAdminFormRefresh } from "./admin-dialog";
 import { AdminButton, AdminFeedback, adminFocusClass, adminInputClass } from "./admin-fields";
 
 const modeLabels: Record<GameImageMode, string> = {
@@ -25,6 +26,8 @@ export function GameImageFields({ folder, imageUrl, children }: {
   const [draftUrl, setDraftUrl] = useState("");
   const [filePreview, setFilePreview] = useState<string>();
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const refresh = useAdminFormRefresh();
 
   useLayoutEffect(() => {
     const field = input.current;
@@ -40,6 +43,10 @@ export function GameImageFields({ folder, imageUrl, children }: {
     return () => form.removeEventListener("formdata", omitUnselectedFile);
   }, [mode]);
 
+  useLayoutEffect(() => {
+    refresh?.();
+  }, [checking, draftUrl, error, filePreview, mode, refresh]);
+
   useEffect(() => {
     if (filePreview) return () => URL.revokeObjectURL(filePreview);
   }, [filePreview]);
@@ -53,6 +60,7 @@ export function GameImageFields({ folder, imageUrl, children }: {
     setDraftUrl("");
     setFilePreview(undefined);
     setError("");
+    setChecking(false);
   }
 
   return (
@@ -118,15 +126,22 @@ export function GameImageFields({ folder, imageUrl, children }: {
                 const file = el.files?.[0];
                 setError("");
                 setFilePreview(undefined);
-                el.setCustomValidity(file ? "画像ファイルを確認しています。" : "");
-                if (!file) return;
+                setChecking(!!file);
+                el.setCustomValidity("");
+                if (!file) {
+                  delete el.dataset.imageValidation;
+                  return;
+                }
 
+                el.dataset.imageValidation = "pending";
                 const result = await validateGameImageFile(file);
                 if (input.current !== el || el.files?.[0] !== file) return;
 
                 const problem = "error" in result ? result.error : "";
+                delete el.dataset.imageValidation;
                 el.setCustomValidity(problem);
                 setError(problem);
+                setChecking(false);
                 if (!problem) setFilePreview(URL.createObjectURL(file));
               }}
             />
@@ -137,9 +152,11 @@ export function GameImageFields({ folder, imageUrl, children }: {
               if (input.current) {
                 input.current.value = "";
                 input.current.setCustomValidity("");
+                delete input.current.dataset.imageValidation;
               }
               setError("");
               setFilePreview(undefined);
+              setChecking(false);
             }}>
               選択を解除
             </AdminButton>

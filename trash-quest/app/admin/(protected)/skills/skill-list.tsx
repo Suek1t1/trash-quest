@@ -1,6 +1,9 @@
 "use client";
 
 import { createSkill, deleteSkill, updateSkill } from "@/lib/admin/skill-actions";
+import { adminEditSnapshot } from "@/lib/admin/edit-draft";
+import { isMasterId } from "@/lib/admin/fields";
+import { readSkillFields, skillNumbers } from "@/lib/admin/skills";
 import type { SkillMaster } from "@/lib/use-game-data";
 import { adminFocusClass } from "../components/admin-fields";
 import { AdminMasterList } from "../components/admin-master-list";
@@ -18,6 +21,12 @@ export function SkillList({ skills, error, deleted }: { skills: SkillMaster[] | 
       update={updateSkill}
       remove={deleteSkill}
       renderFields={(skill) => <SkillForm skill={skill} />}
+      editSnapshot={(form) => adminEditSnapshot(form, skillNumbers)}
+      validateFields={(form, skill) => {
+        if (!skill && !isMasterId(form.get("skill_id"))) return "スキルIDを入力してください。";
+        const fields = readSkillFields(form);
+        return "error" in fields ? fields.error : undefined;
+      }}
       renderRows={(rows, actions) => (
         <div role="region" aria-label="スキル一覧のスクロール領域" tabIndex={0} className={`overflow-x-auto rounded-lg border border-slate-200 bg-white ${adminFocusClass}`}>
           <table aria-label="スキル一覧" className="w-full text-left text-sm">

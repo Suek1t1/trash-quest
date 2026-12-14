@@ -13,13 +13,15 @@ type Selection =
   | { kind: "edit" | "delete"; id: string; trigger: HTMLButtonElement };
 
 export function AdminMasterList<Row extends { name: string }>({
-  section, rows, getId, renderRows, renderFields, create, update, remove, deleted, error, editDisabledReason,
+  section, rows, getId, renderRows, renderFields, editSnapshot, validateFields, create, update, remove, deleted, error, editDisabledReason,
 }: {
   section: AdminSection;
   rows: Row[] | null;
   getId: (row: Row) => string;
   renderRows: (rows: Row[], actions: (row: Row, spread?: boolean) => ReactNode) => ReactNode;
   renderFields: (row?: Row) => ReactNode;
+  editSnapshot: (form: FormData, row: Row) => string;
+  validateFields: (form: FormData, row?: Row) => string | undefined;
   create: AdminFormAction;
   update: (id: string, ...args: Parameters<AdminFormAction>) => ReturnType<AdminFormAction>;
   remove: (id: string, previous: AdminActionState) => Promise<AdminActionState>;
@@ -84,6 +86,8 @@ export function AdminMasterList<Row extends { name: string }>({
           fallbackFocus={heading}
           close={close}
           action={editing && row ? update.bind(null, getId(row)) : create}
+          editSnapshot={editing && row ? (form) => editSnapshot(form, row) : undefined}
+          validateFields={(form) => validateFields(form, row)}
           submitLabel={editing ? "変更を保存" : "追加する"}
           onSaved={(result) => {
             setFeedback(result);

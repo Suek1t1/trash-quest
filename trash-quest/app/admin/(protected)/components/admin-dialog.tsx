@@ -1,7 +1,10 @@
 "use client";
 
 import { unstable_rethrow } from "next/navigation";
-import { startTransition, useActionState, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type RefObject } from "react";
+import {
+  createContext, startTransition, useActionState, useCallback, useContext, useId, useLayoutEffect,
+  useRef, useState, type FormEvent, type ReactNode, type RefObject,
+} from "react";
 import type { AdminActionState } from "@/lib/admin/fields";
 import { AdminButton, AdminFeedback, adminFocusClass } from "./admin-fields";
 
@@ -70,15 +73,30 @@ export function AdminDialog({ title, detail, trigger, fallbackFocus, close, chil
 
 export type AdminFormAction = (previous: AdminActionState, form: FormData) => Promise<AdminActionState>;
 
+const FormRefreshContext = createContext<(() => void) | null>(null);
+
+export function useAdminFormRefresh() {
+  return useContext(FormRefreshContext);
+}
+
+type FormStatus = { dirty: boolean; valid: boolean; checking: boolean; error?: string };
+
 export function AdminDialogForm({
-  action, submitLabel, onSaved, danger = false, children, ...dialog
+  action, submitLabel, onSaved, editSnapshot, validateFields, danger = false, children, ...dialog
 }: DialogProps & {
   action: AdminFormAction;
   submitLabel: string;
   onSaved?: (result: NonNullable<AdminActionState>) => void;
+  editSnapshot?: (form: FormData) => string;
+  validateFields?: (form: FormData) => string | undefined;
   danger?: boolean;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const initialSnapshot = useRef<string | undefined>(undefined);
+  const dismissTarget = useRef<HTMLElement | null>(null);
   const submitting = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [formStatus, setFormStatus] = useState<FormStatus>({ dirty: false, valid: !validateFields, checking: false });
   const [state, submit, pending] = useActionState(async (previous: AdminActionState, data: FormData) => {
     try {
       const result = await action(previous, data);
@@ -95,14 +113,61 @@ export function AdminDialogForm({
     }
   }, null);
 
+  const readStatus = useCallback((form: HTMLFormElement, data: FormData): FormStatus => {
+    const snapshot = editSnapshot?.(data);
+    initialSnapshot.current ??= snapshot;
+    const checking = !!form.querySelector('[data-image-validation="pending"]');
+    const error = validateFields?.(data);
+    return { dirty: snapshot !== initialSnapshot.current, valid: !error && form.matches(":valid"), checking, error };
+  }, [editSnapshot, validateFields]);
+
+  const refresh = useCallback(() => {
+    const form = formRef.current;
+    if (!form || pending || submitting.current || confirmDiscard) return;
+    const next = readStatus(form, new FormData(form));
+    setFormStatus((current) => (
+      current.dirty === next.dirty && current.valid === next.valid &&
+      current.checking === next.checking && current.error === next.error ? current : next
+    ));
+  }, [confirmDiscard, pending, readStatus]);
+
+  useLayoutEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useLayoutEffect(() => {
+    if (confirmDiscard) {
+      formRef.current?.querySelector<HTMLElement>("[data-continue-editing]")?.focus();
+    } else if (dismissTarget.current) {
+      dismissTarget.current.focus();
+      dismissTarget.current = null;
+    }
+  }, [confirmDiscard]);
+
   function close() {
-    if (!pending && !submitting.current) dialog.close();
+    if (pending || submitting.current) return;
+    if (confirmDiscard) {
+      setConfirmDiscard(false);
+      return;
+    }
+    const form = formRef.current;
+    if (!editSnapshot || !form || !readStatus(form, new FormData(form)).dirty) {
+      dialog.close();
+      return;
+    }
+    dismissTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmDiscard(true);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || submitting.current) return;
+    if (pending || submitting.current || confirmDiscard) return;
     const data = new FormData(event.currentTarget);
+    const next = readStatus(event.currentTarget, data);
+    if (!next.valid || next.checking || (editSnapshot && !next.dirty)) {
+      setFormStatus(next);
+      return;
+    }
     submitting.current = true;
     // Dispatch without a form action so React does not reset files or fields on a validation error.
     startTransition(() => submit(data));
@@ -110,20 +175,42 @@ export function AdminDialogForm({
 
   return (
     <AdminDialog {...dialog} compact={danger} busy={pending} close={close}>
-      <form onSubmit={handleSubmit} aria-busy={pending} className="flex min-h-0 flex-1 flex-col">
+      <form ref={formRef} onInput={refresh} onSubmit={handleSubmit} aria-busy={pending || formStatus.checking} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6">
-          <fieldset disabled={pending} className="min-w-0">{children}</fieldset>
+          <fieldset disabled={pending} inert={confirmDiscard} className="min-w-0">
+            <FormRefreshContext.Provider value={refresh}>{children}</FormRefreshContext.Provider>
+          </fieldset>
         </div>
         <div className="shrink-0 space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
-          {state?.status === "error" && <AdminFeedback state={state} />}
-          <div className="flex flex-wrap justify-end gap-2">
-            <AdminButton onClick={close} disabled={pending} data-dialog-focus={danger ? "" : undefined}>
-              キャンセル
-            </AdminButton>
-            <AdminButton type="submit" variant={danger ? "dangerConfirm" : "primary"} disabled={pending}>
-              {pending ? (danger ? "削除中…" : "保存中…") : submitLabel}
-            </AdminButton>
-          </div>
+          {confirmDiscard ? (
+            <>
+              <p className="text-sm font-medium" role="alert">保存していない変更を破棄しますか？</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <AdminButton onClick={() => setConfirmDiscard(false)} data-continue-editing="">編集を続ける</AdminButton>
+                <AdminButton onClick={dialog.close} variant="danger">破棄する</AdminButton>
+              </div>
+            </>
+          ) : (
+            <>
+              {state?.status === "error" && <AdminFeedback state={state} />}
+              {formStatus.checking && <p role="status" className="text-sm">画像ファイルを確認しています。</p>}
+              {!formStatus.checking && !formStatus.valid && formStatus.dirty && (
+                <p className="text-sm text-slate-700">{formStatus.error ?? "入力内容を確認してください。"}</p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <AdminButton onClick={close} disabled={pending} data-dialog-focus={danger ? "" : undefined}>
+                  キャンセル
+                </AdminButton>
+                <AdminButton
+                  type="submit"
+                  variant={danger ? "dangerConfirm" : "primary"}
+                  disabled={pending || formStatus.checking || !formStatus.valid || (!!editSnapshot && !formStatus.dirty)}
+                >
+                  {pending ? (danger ? "削除中…" : "保存中…") : submitLabel}
+                </AdminButton>
+              </div>
+            </>
+          )}
         </div>
       </form>
     </AdminDialog>

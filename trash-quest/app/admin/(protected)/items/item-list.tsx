@@ -1,9 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { adminEditSnapshot } from "@/lib/admin/edit-draft";
+import { isMasterId } from "@/lib/admin/fields";
+import { readGameImageInput } from "@/lib/admin/image-fields";
 import { isGameImageUrl } from "@/lib/admin/images";
 import { createItem, deleteItem, updateItem } from "@/lib/admin/item-actions";
-import { itemNumbers } from "@/lib/admin/items";
+import { itemNumbers, readItemFields } from "@/lib/admin/items";
 import { getItemImageUrl } from "@/lib/item-image";
 import type { ItemMaster } from "@/lib/use-game-data";
 import { AdminMasterList } from "../components/admin-master-list";
@@ -21,6 +24,14 @@ export function ItemList({ items, error, deleted }: { items: ItemMaster[] | null
       update={updateItem}
       remove={deleteItem}
       renderFields={(item) => <ItemForm item={item} />}
+      editSnapshot={(form, item) => adminEditSnapshot(form, itemNumbers, item.image_url)}
+      validateFields={(form, item) => {
+        if (!item && !isMasterId(form.get("item_id"))) return "アイテムIDを入力してください。";
+        const fields = readItemFields(form);
+        if ("error" in fields) return fields.error;
+        const image = readGameImageInput(form, "items", !!item);
+        return "error" in image ? image.error : undefined;
+      }}
       renderRows={(rows, actions) => (
         <ul aria-label="アイテム一覧" className="grid gap-4 md:grid-cols-2">
           {rows.map((item) => (

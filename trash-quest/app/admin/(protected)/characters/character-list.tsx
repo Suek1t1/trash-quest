@@ -2,7 +2,10 @@
 
 import Image from "next/image";
 import { createCharacter, deleteCharacter, updateCharacter } from "@/lib/admin/character-actions";
-import { characterNumbers } from "@/lib/admin/characters";
+import { characterNumbers, readCharacterFields } from "@/lib/admin/characters";
+import { adminEditSnapshot } from "@/lib/admin/edit-draft";
+import { isMasterId } from "@/lib/admin/fields";
+import { readGameImageInput } from "@/lib/admin/image-fields";
 import { isGameImageUrl } from "@/lib/admin/images";
 import type { CharacterMaster, SkillMaster } from "@/lib/use-game-data";
 import { AdminMasterList } from "../components/admin-master-list";
@@ -27,6 +30,14 @@ export function CharacterList({ characters, skills, error, deleted }: {
       update={updateCharacter}
       remove={deleteCharacter}
       renderFields={(character) => <CharacterForm character={character} skills={skills ?? []} />}
+      editSnapshot={(form, character) => adminEditSnapshot(form, characterNumbers, character.image_url)}
+      validateFields={(form, character) => {
+        if (!character && !isMasterId(form.get("character_id"))) return "キャラクターIDを入力してください。";
+        const fields = readCharacterFields(form);
+        if ("error" in fields) return fields.error;
+        const image = readGameImageInput(form, "characters", !!character);
+        return "error" in image ? image.error : undefined;
+      }}
       renderRows={(rows, actions) => (
         <ul aria-label="キャラクター一覧" className="grid gap-4 md:grid-cols-2">
           {rows.map((character) => (
