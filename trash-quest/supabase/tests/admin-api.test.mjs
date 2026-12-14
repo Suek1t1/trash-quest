@@ -264,14 +264,21 @@ test("ローカルでアイテム・キャラクター・画像を管理し、�
   created.add("character");
   const edited = { ...character, p_create: false, p_name: "更新済みキャラクター", p_skill_ids: skills };
   succeeded(await admin.rpc("admin_save_character", edited), "管理者が複数スキルを含めて編集");
+  const currentImage = "/img/hero.png";
+  succeeded(await admin.from("characters").update({ image_url: currentImage }).eq("character_id", id), "編集開始後に画像が変更された状態を作る");
+  const keepImage = { ...edited, p_name: "画像を維持して更新", p_image_url: null };
+  succeeded(await admin.rpc("admin_save_character", keepImage), "画像はDBの現在値を維持して編集");
+  assert.ok((await member.rpc("admin_save_character", keepImage)).error, "一般ユーザーの画像維持RPCを拒否");
+  assert.equal((await admin.rpc("admin_save_character", { ...character, p_image_url: null })).error?.code, "22023");
+  assert.equal((await admin.rpc("admin_save_character", { ...edited, p_image_url: "" })).error?.code, "22023");
   const invalid = await admin.rpc("admin_save_character", {
-    ...edited, p_name: "保存されない名前", p_skill_ids: [`${id}-missing`],
+    ...keepImage, p_name: "保存されない名前", p_skill_ids: [`${id}-missing`],
   });
   assert.equal(invalid.error?.code, "23503", "存在しないスキルを拒否");
   assert.equal((await admin.rpc("admin_save_character", { ...edited, p_character_id: `${id}-missing` })).error?.code, "P0002");
 
   const visible = succeeded(await anon.from("characters").select("name, image_url").eq("character_id", id).single(), "ゲーム側でキャラクターを再取得");
-  assert.deepEqual(visible, { name: edited.p_name, image_url: imageUrl });
+  assert.deepEqual(visible, { name: keepImage.p_name, image_url: currentImage });
   const links = succeeded(await anon.from("character_skills").select("skill_id").eq("character_id", id).order("skill_id"), "ゲーム側でスキル紐付けを再取得");
   assert.deepEqual(links.map(({ skill_id }) => skill_id), [...skills].sort(), "更新失敗時に既存の紐付けも保持");
 
