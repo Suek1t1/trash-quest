@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "./auth";
 import { readCharacterFields } from "./characters";
 import { isMasterId, type AdminActionState } from "./fields";
-import { imageSaveFailure, isRejectedMasterWrite, prepareGameImage } from "./game-image-upload";
+import { imageSaveFailure, isRejectedMasterWrite, logGameImageFailure, prepareGameImage } from "./game-image-upload";
 
 const path = "/admin/characters";
 
@@ -20,25 +20,32 @@ async function saveCharacter(existingId: string | null, form: FormData): Promise
 
   const { values } = input;
   const characterId = existingId ?? id.trim();
-  const { data, error } = await supabase.rpc("admin_save_character", {
-    p_create: existingId === null,
-    p_character_id: characterId,
-    p_name: values.name,
-    p_image_url: image.imageUrl,
-    p_base_max_hp: values.base_max_hp,
-    p_base_max_mp: values.base_max_mp,
-    p_base_attack: values.base_attack,
-    p_base_defense: values.base_defense,
-    p_skill_ids: values.skills,
-  });
+  const saveError = "キャラクターを保存できませんでした。";
+  try {
+    const { data, error, status } = await supabase.rpc("admin_save_character", {
+      p_create: existingId === null,
+      p_character_id: characterId,
+      p_name: values.name,
+      p_image_url: image.imageUrl,
+      p_base_max_hp: values.base_max_hp,
+      p_base_max_mp: values.base_max_mp,
+      p_base_attack: values.base_attack,
+      p_base_defense: values.base_defense,
+      p_skill_ids: values.skills,
+    });
 
-  if (error || data !== characterId) {
-    let message = "キャラクターを保存できませんでした。";
-    if (error?.code === "23505") message = "このキャラクターIDはすでに登録されています。";
-    else if (error?.code === "23503") message = "選択したスキルが見つかりません。一覧を再読み込みしてください。";
-    else if (error?.code === "P0002") message = "対象のキャラクターが見つかりません。";
-    else if (error?.code === "42501") message = "キャラクターを保存する権限がありません。";
-    return imageSaveFailure(supabase, image.uploadedPath, message, !!error && isRejectedMasterWrite(error.code));
+    if (error || data !== characterId) {
+      let message = saveError;
+      if (error?.code === "23505") message = "このキャラクターIDはすでに登録されています。";
+      else if (error?.code === "23503") message = "選択したスキルが見つかりません。一覧を再読み込みしてください。";
+      else if (error?.code === "P0002") message = "対象のキャラクターが見つかりません。";
+      else if (error?.code === "42501") message = "キャラクターを保存する権限がありません。";
+      else logGameImageFailure("characters", "save", error, status);
+      return imageSaveFailure(supabase, "characters", image.uploadedPath, message, !!error && isRejectedMasterWrite(error.code));
+    }
+  } catch (error) {
+    logGameImageFailure("characters", "save", error);
+    return imageSaveFailure(supabase, "characters", image.uploadedPath, saveError, false);
   }
 
   revalidatePath(path);

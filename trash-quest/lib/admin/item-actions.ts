@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "./auth";
 import { isMasterId, type AdminActionState } from "./fields";
-import { imageSaveFailure, isRejectedMasterWrite, prepareGameImage } from "./game-image-upload";
+import { imageSaveFailure, isRejectedMasterWrite, logGameImageFailure, prepareGameImage } from "./game-image-upload";
 import { readItemFields } from "./items";
 
 const path = "/admin/items";
@@ -19,20 +19,27 @@ async function saveItem(existingId: string | null, form: FormData): Promise<Admi
   if ("error" in image) return { status: "error", message: image.error };
 
   const values = { ...input.values, image_url: image.imageUrl };
-  const query = existingId === null
-    ? supabase.from("items").insert({ item_id: id.trim(), ...values })
-    : supabase.from("items").update(values).eq("item_id", existingId);
-  const { data, error } = await query.select("item_id").maybeSingle();
+  const saveError = "アイテムを保存できませんでした。";
+  try {
+    const query = existingId === null
+      ? supabase.from("items").insert({ item_id: id.trim(), ...values })
+      : supabase.from("items").update(values).eq("item_id", existingId);
+    const { data, error, status } = await query.select("item_id").maybeSingle();
 
-  if (error || !data) {
-    let message = "アイテムを保存できませんでした。";
-    if (error?.code === "23505") message = "このアイテムIDはすでに登録されています。";
-    else if (error?.code === "42501") message = "アイテムを保存する権限がありません。";
-    else if (!error && existingId !== null) message = "対象のアイテムがないか、更新権限がありません。";
-    return imageSaveFailure(
-      supabase, image.uploadedPath, message,
-      error ? isRejectedMasterWrite(error.code) : existingId !== null,
-    );
+    if (error || !data) {
+      let message = saveError;
+      if (error?.code === "23505") message = "このアイテムIDはすでに登録されています。";
+      else if (error?.code === "42501") message = "アイテムを保存する権限がありません。";
+      else if (!error && existingId !== null) message = "対象のアイテムがないか、更新権限がありません。";
+      else logGameImageFailure("items", "save", error, status);
+      return imageSaveFailure(
+        supabase, "items", image.uploadedPath, message,
+        error ? isRejectedMasterWrite(error.code) : existingId !== null,
+      );
+    }
+  } catch (error) {
+    logGameImageFailure("items", "save", error);
+    return imageSaveFailure(supabase, "items", image.uploadedPath, saveError, false);
   }
 
   revalidatePath(path);

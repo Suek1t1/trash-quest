@@ -27,6 +27,25 @@ export function detectGameImage(bytes: Uint8Array): GameImage | null {
   return null;
 }
 
+export async function validateGameImageFile(file: File): Promise<{ kind: GameImage } | { error: string }> {
+  if (file.size === 0) return { error: "選択した画像ファイルは空です。" };
+  if (!acceptsGameImageSize(file.size)) return { error: "画像ファイルの容量が上限の4 MiBを超えています。" };
+
+  let header: ArrayBuffer;
+  try {
+    header = await file.slice(0, 16).arrayBuffer();
+  } catch {
+    return { error: "画像ファイルを読み込めませんでした。ファイルを選び直してください。" };
+  }
+
+  const kind = detectGameImage(new Uint8Array(header));
+  if (!kind) return { error: "画像の内容がGIF・PNG・JPEG・WebPのいずれの形式にも一致しません。" };
+  if (file.type && file.type !== "application/octet-stream" && file.type !== kind.mime) {
+    return { error: "選択した画像ファイルの種類と実際の画像形式が一致しません。" };
+  }
+  return { kind };
+}
+
 function loopback(hostname: string) {
   return ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 }

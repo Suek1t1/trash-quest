@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { acceptsGameImageSize, gameImageMimes, isGameImageUrl } from "@/lib/admin/images";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { gameImageMimes, isGameImageUrl, validateGameImageFile } from "@/lib/admin/images";
 import { AdminButton, AdminFeedback, adminInputClass } from "./admin-fields";
 
 export function GameImageFields({ imageUrl = "", children }: { imageUrl?: string; children: ReactNode }) {
@@ -10,6 +10,20 @@ export function GameImageFields({ imageUrl = "", children }: { imageUrl?: string
   const [draftUrl, setDraftUrl] = useState<string>();
   const [filePreview, setFilePreview] = useState<string>();
   const [error, setError] = useState("");
+
+  useLayoutEffect(() => {
+    const field = input.current;
+    const form = field?.form;
+    if (!form) return;
+
+    // Omit the empty File that FormData creates for an unselected input.
+    function omitUnselectedFile(event: FormDataEvent) {
+      if (!field?.files?.length) event.formData.delete("image_file");
+    }
+
+    form.addEventListener("formdata", omitUnselectedFile);
+    return () => form.removeEventListener("formdata", omitUnselectedFile);
+  }, []);
 
   useEffect(() => {
     if (filePreview) return () => URL.revokeObjectURL(filePreview);
@@ -47,18 +61,21 @@ export function GameImageFields({ imageUrl = "", children }: { imageUrl?: string
           accept={gameImageMimes.join(",")}
           className={`${adminInputClass} file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:font-medium hover:file:bg-slate-300`}
           aria-invalid={error ? true : undefined}
-          onChange={(event) => {
+          onChange={async (event) => {
             const el = event.currentTarget;
             const file = el.files?.[0];
-            let problem = "";
-            if (file && !acceptsGameImageSize(file.size)) problem = "画像は空でない4 MiB以下のファイルを選んでください。";
-            else if (file?.type && !gameImageMimes.some((mime) => mime === file.type)) {
-              problem = "GIF・PNG・JPEG・WebPの画像を選んでください。";
-            }
-            if (problem) el.value = "";
+            setError("");
+            setFilePreview(undefined);
+            el.setCustomValidity(file ? "画像ファイルを確認しています。" : "");
+            if (!file) return;
+
+            const result = await validateGameImageFile(file);
+            if (input.current !== el || el.files?.[0] !== file) return;
+
+            const problem = "error" in result ? result.error : "";
             el.setCustomValidity(problem);
             setError(problem);
-            setFilePreview(file && !problem ? URL.createObjectURL(file) : undefined);
+            if (!problem) setFilePreview(URL.createObjectURL(file));
           }}
         />
       </label>

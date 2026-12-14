@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acceptsGameImageSize, detectGameImage, isGameAssetUploadTarget, isGameImageUrl, maxGameImageBytes,
+  acceptsGameImageSize, detectGameImage, isGameAssetUploadTarget, isGameImageUrl, maxGameImageBytes, validateGameImageFile,
 } from "./images.ts";
 
 test("画像のシグネチャとサイズで受け付ける形式を判定する", () => {
@@ -15,6 +15,23 @@ test("画像のシグネチャとサイズで受け付ける形式を判定す�
   assert.equal(acceptsGameImageSize(0), false);
   assert.equal(acceptsGameImageSize(maxGameImageBytes), true);
   assert.equal(acceptsGameImageSize(maxGameImageBytes + 1), false);
+});
+
+test("選択済みファイルの空・容量超過・不正な内容・種類の不一致を区別する", async () => {
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const [file, expected] of [
+    [new File([], "blob", { type: "application/octet-stream" }), /空です/],
+    [new File([new Uint8Array(maxGameImageBytes + 1)], "large.png"), /容量が上限/],
+    [new File(["not an image"], "fake.png", { type: "image/png" }), /いずれの形式にも一致しません/],
+    [new File([png], "wrong.gif", { type: "image/gif" }), /種類と実際の画像形式が一致しません/],
+  ] as const) {
+    const result = await validateGameImageFile(file);
+    assert.ok("error" in result);
+    assert.match(result.error, expected);
+  }
+  assert.deepEqual(await validateGameImageFile(new File([png], "valid.png", { type: "application/octet-stream" })), {
+    kind: { mime: "image/png", extension: "png" },
+  });
 });
 
 test("公開画像URLの指定はできても、ローカルから共有Storageにアップロードはできない", () => {
