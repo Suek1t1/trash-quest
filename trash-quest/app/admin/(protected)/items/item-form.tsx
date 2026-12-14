@@ -8,7 +8,7 @@ import { GameImageFields } from "../components/game-image-fields";
 export function ItemForm({ item }: { item?: ItemMaster }) {
   return (
     <div className="space-y-4 text-sm">
-      <GameImageFields imageUrl={item?.image_url}>
+      <GameImageFields folder="items" imageUrl={item?.image_url}>
         {!item && (
           <label className="block font-medium">
             ID

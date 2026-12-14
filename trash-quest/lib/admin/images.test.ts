@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { defaultItemImageUrl, getItemImageUrl } from "../item-image.ts";
+import { gameImageModes, readGameImageInput } from "./image-fields.ts";
 import {
   acceptsGameImageSize, detectGameImage, isGameAssetUploadTarget, isGameImageUrl, maxGameImageBytes, validateGameImageFile,
 } from "./images.ts";
@@ -32,6 +34,34 @@ test("選択済みファイルの空・容量超過・不正な内容・種類�
   assert.deepEqual(await validateGameImageFile(new File([png], "valid.png", { type: "application/octet-stream" })), {
     kind: { mime: "image/png", extension: "png" },
   });
+});
+
+test("画像操作は対象と作成・編集に合うモードだけを処理する", () => {
+  assert.deepEqual(gameImageModes("items", false), ["default", "upload", "url"]);
+  assert.deepEqual(gameImageModes("items", true), ["keep", "default", "upload", "url"]);
+  assert.deepEqual(gameImageModes("characters", false), ["upload", "url"]);
+  assert.deepEqual(gameImageModes("characters", true), ["keep", "upload", "url"]);
+  assert.equal(getItemImageUrl(""), defaultItemImageUrl);
+
+  const form = new FormData();
+  form.set("image_mode", "keep");
+  assert.deepEqual(readGameImageInput(form, "items", true), { mode: "keep" });
+  assert.ok("error" in readGameImageInput(form, "characters", false));
+  form.set("image_url", "/img/stale.png");
+  assert.ok("error" in readGameImageInput(form, "items", true));
+  form.delete("image_url");
+  form.set("image_mode", "default");
+  assert.deepEqual(readGameImageInput(form, "items", false), { mode: "default", imageUrl: defaultItemImageUrl });
+  assert.ok("error" in readGameImageInput(form, "characters", true));
+  form.set("image_mode", "upload");
+  assert.ok("error" in readGameImageInput(form, "characters", false));
+  const file = new File([], "blob");
+  form.set("image_file", file);
+  assert.deepEqual(readGameImageInput(form, "characters", false), { mode: "upload", file });
+  form.delete("image_file");
+  form.set("image_mode", "url");
+  form.set("image_url", " /img/hero.png ");
+  assert.deepEqual(readGameImageInput(form, "characters", true), { mode: "url", imageUrl: "/img/hero.png" });
 });
 
 test("公開画像URLの指定はできても、ローカルから共有Storageにアップロードはできない", () => {

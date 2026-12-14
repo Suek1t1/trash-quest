@@ -15,7 +15,7 @@ async function saveCharacter(existingId: string | null, form: FormData): Promise
   if (!isMasterId(id)) return { status: "error", message: "キャラクターIDを入力してください。" };
   const input = readCharacterFields(form);
   if ("error" in input) return { status: "error", message: input.error };
-  const image = await prepareGameImage(supabase, form, "characters", true);
+  const image = await prepareGameImage(supabase, form, "characters", existingId !== null);
   if ("error" in image) return { status: "error", message: image.error };
 
   const { values } = input;
@@ -40,6 +40,7 @@ async function saveCharacter(existingId: string | null, form: FormData): Promise
       else if (error?.code === "23503") message = "選択したスキルが見つかりません。一覧を再読み込みしてください。";
       else if (error?.code === "P0002") message = "対象のキャラクターが見つかりません。";
       else if (error?.code === "42501") message = "キャラクターを保存する権限がありません。";
+      else if (error?.code === "22023" && image.imageUrl === null) message = "現在の画像が未指定です。画像ファイルまたは画像URLを選んでください。";
       else logGameImageFailure("characters", "save", error, status);
       return imageSaveFailure(supabase, "characters", image.uploadedPath, message, !!error && isRejectedMasterWrite(error.code));
     }

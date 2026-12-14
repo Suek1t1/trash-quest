@@ -18,7 +18,7 @@ export function CharacterForm({
 
   return (
     <div className="space-y-4 text-sm">
-      <GameImageFields imageUrl={character?.image_url}>
+      <GameImageFields folder="characters" imageUrl={character?.image_url}>
         {!character && (
           <label className="block font-medium">
             ID

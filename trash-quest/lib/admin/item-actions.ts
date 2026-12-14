@@ -15,10 +15,10 @@ async function saveItem(existingId: string | null, form: FormData): Promise<Admi
   if (!isMasterId(id)) return { status: "error", message: "アイテムIDを入力してください。" };
   const input = readItemFields(form);
   if ("error" in input) return { status: "error", message: input.error };
-  const image = await prepareGameImage(supabase, form, "items", false);
+  const image = await prepareGameImage(supabase, form, "items", existingId !== null);
   if ("error" in image) return { status: "error", message: image.error };
 
-  const values = { ...input.values, image_url: image.imageUrl };
+  const values = image.imageUrl === null ? input.values : { ...input.values, image_url: image.imageUrl };
   const saveError = "アイテムを保存できませんでした。";
   try {
     const query = existingId === null

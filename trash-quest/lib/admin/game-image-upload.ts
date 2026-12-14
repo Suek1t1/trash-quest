@@ -2,10 +2,10 @@ import "server-only";
 
 import { headers } from "next/headers";
 import type { requireAdmin } from "./auth";
-import { gameAssetsBucket, isGameAssetUploadTarget, isGameImageUrl, validateGameImageFile } from "./images";
+import { readGameImageInput, type GameAssetFolder } from "./image-fields";
+import { gameAssetsBucket, isGameAssetUploadTarget, validateGameImageFile } from "./images";
 
 type AdminClient = Awaited<ReturnType<typeof requireAdmin>>;
-type GameAssetFolder = "characters" | "items";
 
 export function logGameImageFailure(
   folder: GameAssetFolder,
@@ -36,24 +36,18 @@ export function logGameImageFailure(
   });
 }
 
-function readGameImageUrl(form: FormData, required: boolean) {
-  const input = form.get("image_url");
-  const imageUrl = typeof input === "string" ? input.trim() : "";
-  if (!imageUrl && required) return { error: "画像ファイルまたは画像URLを指定してください。" };
-  if (imageUrl && !isGameImageUrl(imageUrl)) return { error: "有効な画像URLを指定してください。" };
-  return { imageUrl };
-}
-
 export async function prepareGameImage(
   supabase: AdminClient,
   form: FormData,
   folder: GameAssetFolder,
-  required: boolean,
-): Promise<{ imageUrl: string; uploadedPath?: string } | { error: string }> {
-  const file = form.get("image_file");
-  if (file === null) return readGameImageUrl(form, required);
-  if (!(file instanceof File)) return { error: "画像ファイルの入力を読み取れませんでした。" };
+  editing: boolean,
+): Promise<{ imageUrl: string | null; uploadedPath?: string } | { error: string }> {
+  const input = readGameImageInput(form, folder, editing);
+  if ("error" in input) return input;
+  if (input.mode === "keep") return { imageUrl: null };
+  if (input.mode !== "upload") return { imageUrl: input.imageUrl };
 
+  const { file } = input;
   const validation = await validateGameImageFile(file);
   if ("error" in validation) return validation;
   const { kind } = validation;

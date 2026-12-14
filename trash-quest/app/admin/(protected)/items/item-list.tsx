@@ -4,6 +4,7 @@ import Image from "next/image";
 import { isGameImageUrl } from "@/lib/admin/images";
 import { createItem, deleteItem, updateItem } from "@/lib/admin/item-actions";
 import { itemNumbers } from "@/lib/admin/items";
+import { getItemImageUrl } from "@/lib/item-image";
 import type { ItemMaster } from "@/lib/use-game-data";
 import { AdminMasterList } from "../components/admin-master-list";
 import { ItemForm } from "./item-form";
@@ -25,8 +26,8 @@ export function ItemList({ items, error, deleted }: { items: ItemMaster[] | null
           {rows.map((item) => (
             <li key={item.item_id} className="flex min-w-0 flex-col gap-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
               <div className="flex items-start gap-3">
-                {isGameImageUrl(item.image_url) && (
-                  <Image src={item.image_url} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0 object-contain" />
+                {isGameImageUrl(getItemImageUrl(item.image_url)) && (
+                  <Image src={getItemImageUrl(item.image_url)} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0 object-contain" />
                 )}
                 <div className="min-w-0">
                   <h2 className="text-lg font-semibold break-words text-slate-950">{item.name}</h2>

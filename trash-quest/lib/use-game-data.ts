@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { getItemImageUrl } from "./item-image";
 import { supabase } from "./supabase";
 
 export interface CharacterMaster {
@@ -222,7 +223,7 @@ export async function fetchGameData(forceRefresh = false): Promise<GameData> {
           name: row.name,
           description: row.description,
           price: row.price ?? 0,
-          image_url: row.image_url || "/img/potion-small.png",
+          image_url: getItemImageUrl(row.image_url),
           heal_hp: row.heal_hp ?? 0,
           heal_mp: row.heal_mp ?? 0,
         };
