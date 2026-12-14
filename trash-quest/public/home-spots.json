@@ -1,0 +1,10 @@
+[
+  { "id": "fountain_front", "x": 54, "y": 58 },
+  { "id": "market_left", "x": 34, "y": 46 },
+  { "id": "market_lower_left", "x": 45, "y": 63 },
+  { "id": "plaza_center_left", "x": 43, "y": 52 },
+  { "id": "plaza_center_right", "x": 67, "y": 52 },
+  { "id": "garden_upper_right", "x": 77, "y": 45 },
+  { "id": "garden_lower_right", "x": 69, "y": 73 },
+  { "id": "gate_front", "x": 48, "y": 24 }
+]

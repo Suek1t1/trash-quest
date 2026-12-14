@@ -9,20 +9,28 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { drawItem, ITEMS } from "@/lib/game";
 import {
-  applyQuestReward,
+  addPlayerExp,
   loadPlayer,
   savePlayer,
-  type DetectionLevel,
-  type QuestReward,
+  type PlayerState,
 } from "@/lib/player";
+import { useGameData, type ItemMaster } from "@/lib/use-game-data";
+
+export type DetectionLevel = "lv1" | "lv2" | "lv3" | "lv4";
 
 export type Detection = {
   name: string;
   box_2d: [number, number, number, number];
   level: DetectionLevel;
 };
+
+interface QuestReward {
+  player: PlayerState;
+  earnedGold: number;
+  earnedMaterials: number;
+  earnedItem: ItemMaster | null;
+}
 
 type ImagePhase = "before" | "transition" | "after";
 type ResultScreen = "collection" | "rewards";
@@ -60,12 +68,87 @@ export const MONSTER_IMAGES: Record<DetectionLevel, string> = {
   lv3: "/img/tresure-closed.png",
   lv4: "/img/tresure-closed.png",
 };
+const GOLD_BY_LEVEL: Record<DetectionLevel, number> = {
+  lv1: 30,
+  lv2: 60,
+  lv3: 100,
+  lv4: 160,
+};
+const MATERIAL_BY_LEVEL: Record<DetectionLevel, number> = {
+  lv1: 0,
+  lv2: 1,
+  lv3: 1,
+  lv4: 2,
+};
+const EXP_BY_LEVEL: Record<DetectionLevel, number> = {
+  lv1: 15,
+  lv2: 25,
+  lv3: 40,
+  lv4: 60,
+};
 const CLEANER_DURATION = 1800;
 const FLIGHT_DURATION = 720;
+
+// 演出用の待ち時間(ミリ秒)
+export const resultWait = (milliseconds: number) =>
+  new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
+
+function preloadImage(src: string): Promise<void> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+}
 
 function cleanerDelay([, xmin, , xmax]: Detection["box_2d"]): number {
   const centerX = (xmin + xmax) / 2 / BOX_SCALE;
   return ((centerX + 0.45) / 1.65) * CLEANER_DURATION;
+}
+
+function applyQuestReward(
+  currentPlayer: PlayerState,
+  levels: DetectionLevel[],
+  rewardItem: ItemMaster | null,
+): QuestReward {
+  const earnedGold = levels.reduce(
+    (sum, lv) => sum + (GOLD_BY_LEVEL[lv] ?? 30),
+    0,
+  );
+  const rawMaterials = levels.reduce(
+    (sum, lv) => sum + (MATERIAL_BY_LEVEL[lv] ?? 0),
+    0,
+  );
+  const earnedMaterials = levels.length > 0 ? Math.max(1, rawMaterials) : 0;
+  const earnedExp = levels.reduce(
+    (sum, lv) => sum + (EXP_BY_LEVEL[lv] ?? 15),
+    0,
+  );
+
+  const withExp = addPlayerExp(currentPlayer, earnedExp);
+  const nextInventory = { ...withExp.inventory };
+  if (rewardItem) {
+    nextInventory[rewardItem.item_id] =
+      (nextInventory[rewardItem.item_id] ?? 0) + 1;
+  }
+
+  return {
+    player: {
+      ...withExp,
+      gold: withExp.gold + earnedGold,
+      enhanceMaterials: withExp.enhanceMaterials + earnedMaterials,
+      inventory: nextInventory,
+      stats: {
+        ...withExp.stats,
+        totalCleanups: withExp.stats.totalCleanups + 1,
+        totalTrashCollected: withExp.stats.totalTrashCollected + levels.length,
+      },
+    },
+    earnedGold,
+    earnedMaterials,
+    earnedItem: rewardItem,
+  };
 }
 
 export default function QuestResult({
@@ -78,6 +161,7 @@ export default function QuestResult({
   detections: Detection[];
 }) {
   const router = useRouter();
+  const { data: gameData } = useGameData();
   const pageRef = useRef<HTMLElement>(null);
   const imageFrameRef = useRef<HTMLDivElement>(null);
   const rankRefs = useRef<Partial<Record<DetectionLevel, HTMLDivElement | null>>>({});
@@ -91,16 +175,38 @@ export default function QuestResult({
     lv4: 0,
   });
   const [collectionComplete, setCollectionComplete] = useState(false);
-  const [rewardItem] = useState(drawItem);
+  const [rewardItem, setRewardItem] = useState<ItemMaster | null>(null);
   const [questReward, setQuestReward] = useState<QuestReward | null>(null);
 
   useEffect(() => {
-    const transitionTimer = window.setTimeout(
-      () => setImagePhase("transition"),
-      1100,
-    );
-    return () => window.clearTimeout(transitionTimer);
-  }, []);
+    if (rewardItem || !gameData?.itemList?.length) return;
+    const pool = gameData.itemList;
+    setRewardItem(pool[Math.floor(Math.random() * pool.length)]);
+  }, [gameData, rewardItem]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const runResultSequence = async () => {
+      // 画像の読み込み・デコードが完了してから演出タイマーを開始
+      await Promise.all([
+        preloadImage(beforeImage),
+        preloadImage(afterImage),
+      ]);
+      if (cancelled) return;
+
+      await resultWait(1100);
+      if (cancelled) return;
+
+      setImagePhase("transition");
+    };
+
+    void runResultSequence();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [beforeImage, afterImage]);
 
   useLayoutEffect(() => {
     if (imagePhase !== "transition") return;
@@ -145,6 +251,7 @@ export default function QuestResult({
       return;
     }
 
+    let cancelled = false;
     const timers = flightPaths.map((path) =>
       window.setTimeout(
         () =>
@@ -155,14 +262,22 @@ export default function QuestResult({
         path.delay + FLIGHT_DURATION - 90,
       ),
     );
-    const finalDelay = Math.max(...flightPaths.map(({ delay }) => delay), CLEANER_DURATION);
-    timers.push(
-      window.setTimeout(() => {
-        setImagePhase("after");
-        setCollectionComplete(true);
-      }, finalDelay + FLIGHT_DURATION + 180),
+
+    const finalDelay = Math.max(
+      ...flightPaths.map(({ delay }) => delay),
+      CLEANER_DURATION,
     );
-    return () => timers.forEach(window.clearTimeout);
+
+    void resultWait(finalDelay + FLIGHT_DURATION + 180).then(() => {
+      if (cancelled) return;
+      setImagePhase("after");
+      setCollectionComplete(true);
+    });
+
+    return () => {
+      cancelled = true;
+      timers.forEach(window.clearTimeout);
+    };
   }, [detections.length, flightPaths, imagePhase]);
 
   const showRewardScreen = () => {
@@ -181,7 +296,7 @@ export default function QuestResult({
 
   // 報酬一覧画面（ゴールド・強化素材・アイテム）
   if (resultScreen === "rewards" && questReward) {
-    const item = questReward.earnedItem ? ITEMS[questReward.earnedItem] : null;
+    const item = questReward.earnedItem;
     return (
       <main style={styles.page}>
         <div style={styles.resultHeader}>
@@ -217,7 +332,7 @@ export default function QuestResult({
           {/* 獲得アイテム */}
           {item && (
             <div style={styles.rewardBox}>
-              <img src={item.image} alt={item.name} style={styles.rewardIcon} />
+              <img src={item.image_url} alt={item.name} style={styles.rewardIcon} />
               <div style={styles.rewardTextCol}>
                 <div style={styles.rewardLabel}>{item.name}</div>
                 <div style={styles.rewardSub}>{item.description}</div>
@@ -252,7 +367,7 @@ export default function QuestResult({
     0,
   );
   const chestOpen = collectionComplete;
-  const item = ITEMS[rewardItem];
+  const item = rewardItem;
 
   return (
     <main
@@ -381,7 +496,7 @@ export default function QuestResult({
             alt={chestOpen ? "開いた宝箱" : "閉じた宝箱"}
             style={styles.treasureImage}
           />
-          {collectionComplete && (
+          {collectionComplete && item && (
             <button
               type="button"
               className="loot-reveal"
@@ -391,7 +506,7 @@ export default function QuestResult({
               onClick={(event) => event.stopPropagation()}
             >
               <img
-                src={item.image}
+                src={item.image_url}
                 alt=""
                 className="loot-item-image"
                 style={styles.lootImage}

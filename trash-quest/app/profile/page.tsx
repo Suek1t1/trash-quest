@@ -1,22 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { ITEMS, SKILLS, SKILL_IDS, type ItemId } from "@/lib/game";
 import {
   getCharacterStats,
   savePlayer,
   updatePlayerName,
 } from "@/lib/player";
+import { useGameData } from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
 export default function ProfilePage() {
   const player = usePlayer();
+  const { data: gameData } = useGameData();
+
   const [nameInput, setNameInput] = useState(player.playerName);
   const [savedNotice, setSavedNotice] = useState("");
 
-  const heroStats = getCharacterStats(player, "hero");
+  useEffect(() => {
+    setNameInput(player.playerName);
+  }, [player.playerName]);
+
   const rankPct = Math.min(
     100,
     Math.round((player.playerExp / Math.max(1, player.playerExpToNext)) * 100),
@@ -77,7 +82,7 @@ export default function ProfilePage() {
           </form>
         </section>
 
-        {/* 累計プレイ統計（実績連動） */}
+        {/* 累計プレイ統計 */}
         <section style={styles.card}>
           <h2 style={styles.sectionTitle}>プレイ記録</h2>
           <div style={styles.statsGrid}>
@@ -100,56 +105,20 @@ export default function ProfilePage() {
           </div>
         </section>
 
-        {/* 勇者ステータス＆習得魔法 */}
-        <section style={styles.card}>
-          <h2 style={styles.sectionTitle}>
-            勇者ステータス（LV.{heroStats.level}）
-          </h2>
-          <div style={styles.statsGrid}>
-            <div style={styles.statBox}>
-              <span>HP</span>
-              <strong>{heroStats.maxHp}</strong>
-            </div>
-            <div style={styles.statBox}>
-              <span>MP</span>
-              <strong>{heroStats.maxMp}</strong>
-            </div>
-            <div style={styles.statBox}>
-              <span>攻撃力</span>
-              <strong>{heroStats.attack}</strong>
-            </div>
-            <div style={styles.statBox}>
-              <span>防御力</span>
-              <strong>{heroStats.defense}</strong>
-            </div>
-          </div>
-          <div style={styles.skillLine}>
-            習得魔法：
-            {heroStats.skills.length > 0
-              ? SKILL_IDS.filter((id) => heroStats.skills.includes(id))
-                  .map((id) => `${SKILLS[id].icon} ${SKILLS[id].name}`)
-                  .join(" / ")
-              : "未習得"}
-          </div>
-        </section>
-
         {/* 所持アイテム */}
         <section style={styles.card}>
           <h2 style={styles.sectionTitle}>持ち物</h2>
           <div style={styles.invList}>
-            {Object.entries(ITEMS).map(([id, item]) => {
-              const itemId = id as ItemId;
-              return (
-                <div key={itemId} style={styles.invRow}>
-                  <img src={item.image} alt="" style={styles.invIcon} />
-                  <div style={styles.invText}>
-                    <strong>{item.name}</strong>
-                    <small style={styles.invDesc}>{item.description}</small>
-                  </div>
-                  <strong>×{player.inventory[itemId] ?? 0}</strong>
+            {(gameData?.itemList ?? []).map((item) => (
+              <div key={item.item_id} style={styles.invRow}>
+                <img src={item.image_url} alt="" style={styles.invIcon} />
+                <div style={styles.invText}>
+                  <strong>{item.name}</strong>
+                  <small style={styles.invDesc}>{item.description}</small>
                 </div>
-              );
-            })}
+                <strong>×{player.inventory[item.item_id] ?? 0}</strong>
+              </div>
+            ))}
           </div>
         </section>
       </main>

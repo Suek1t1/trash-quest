@@ -1,23 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
-import type { CharacterId } from "@/lib/data/characters";
-import { SKILLS } from "@/lib/data/skills";
 import {
   getCharacterStats,
   savePlayer,
   updatePartyIds,
   type CharacterComputedStats,
 } from "@/lib/player";
+import { useGameData } from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
 export default function PartyEditPage() {
   const player = usePlayer();
+  const { data: gameData } = useGameData();
 
-  const [draftPartyIds, setDraftPartyIds] = useState<CharacterId[]>(["hero"]);
-  const [selectedCharId, setSelectedCharId] = useState<CharacterId | null>(null);
+  const [draftPartyIds, setDraftPartyIds] = useState<string[]>([]);
+  const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string>("");
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function PartyEditPage() {
   const hasUnsavedChanges =
     JSON.stringify(draftPartyIds) !== JSON.stringify(player.partyIds);
 
-  const toggleDraftMember = (id: CharacterId) => {
+  const toggleDraftMember = (id: string) => {
     const isAlreadyInParty = draftPartyIds.includes(id);
 
     if (isAlreadyInParty) {
@@ -61,12 +61,12 @@ export default function PartyEditPage() {
   const partySlots: (CharacterComputedStats | null)[] = [0, 1, 2, 3].map(
     (idx) => {
       const id = draftPartyIds[idx];
-      return id ? getCharacterStats(player, id) : null;
+      return id ? getCharacterStats(player, id, gameData) : null;
     },
   );
 
   const selectedChar = selectedCharId
-    ? getCharacterStats(player, selectedCharId)
+    ? getCharacterStats(player, selectedCharId, gameData)
     : null;
 
   return (
@@ -77,7 +77,7 @@ export default function PartyEditPage() {
           🏠 ホーム
         </Link>
         <div style={styles.title}>パーティー編成</div>
-        <div style={{ width: "70px" }}></div>
+        <div style={{ width: "70px" }} />
       </div>
 
       {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
@@ -85,7 +85,7 @@ export default function PartyEditPage() {
       {/* 上部エリア：現在のパーティー枠（4人分） */}
       <div style={styles.currentPartySection}>
         <div style={styles.sectionLabel}>
-          編成中のパーティ ({draftPartyIds.length} / 4)　
+          編成中のパーティ ({draftPartyIds.length} / 4) 
           <span style={styles.hintText}>※タップで外す</span>
         </div>
         <div style={styles.slotsGrid}>
@@ -98,7 +98,11 @@ export default function PartyEditPage() {
               {member ? (
                 <>
                   <div style={styles.slotIndex}>LV{member.level}</div>
-                  <img src={member.image} alt={member.name} style={styles.slotImage} />
+                  <img
+                    src={member.image}
+                    alt={member.name}
+                    style={styles.slotImage}
+                  />
                   <div style={styles.slotName}>{member.name}</div>
                 </>
               ) : (
@@ -111,15 +115,15 @@ export default function PartyEditPage() {
 
       <hr style={styles.divider} />
 
-      {/* 中部エリア：所持キャラクター一覧（4列グリッド） */}
+      {/* 中部エリア：所持キャラクター一覧 */}
       <div style={styles.rosterSection}>
         <div style={styles.sectionLabel}>
-          所持キャラクター　
+          所持キャラクター 
           <span style={styles.hintText}>※タップで編成 / 詳細で能力確認</span>
         </div>
         <div style={styles.rosterGrid}>
-          {player.ownedCharacterIds.map((id) => {
-            const char = getCharacterStats(player, id);
+          {player.ownedCharacterIds.map((id: string) => {
+            const char = getCharacterStats(player, id, gameData);
             const isInParty = draftPartyIds.includes(id);
             const count = player.characterCounts[id] ?? 1;
             return (
@@ -135,9 +139,12 @@ export default function PartyEditPage() {
                 {isInParty && <div style={styles.inPartyBadge}>編成中</div>}
                 <div style={styles.rosterLevel}>LV {char.level}</div>
 
-                {/* キャラアイコン ＋ 右下の所持数バッジ */}
                 <div style={styles.spriteBox}>
-                  <img src={char.image} alt={char.name} style={styles.rosterImage} />
+                  <img
+                    src={char.image}
+                    alt={char.name}
+                    style={styles.rosterImage}
+                  />
                   <span style={styles.countBadge}>×{count}</span>
                 </div>
 
@@ -181,11 +188,13 @@ export default function PartyEditPage() {
         <div style={styles.modalOverlay} onClick={() => setSelectedCharId(null)}>
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeader}>
-              <img src={selectedChar.image} alt={selectedChar.name} style={styles.modalImage} />
+              <img
+                src={selectedChar.image}
+                alt={selectedChar.name}
+                style={styles.modalImage}
+              />
               <div>
-                <div style={styles.modalRole}>
-                  {selectedChar.role} ・ LV {selectedChar.level}
-                </div>
+                <div style={styles.modalLevel}>LV {selectedChar.level}</div>
                 <h2 style={styles.modalName}>{selectedChar.name}</h2>
               </div>
             </div>
@@ -210,22 +219,22 @@ export default function PartyEditPage() {
             </div>
 
             <div style={styles.spellsBox}>
-              <div style={styles.spellsTitle}>✨ 保有魔法・スキル</div>
+              <div style={styles.spellsTitle}>✨ 保有スキル</div>
               {selectedChar.skills.length > 0 ? (
                 selectedChar.skills.map((skillId) => {
-                  const skill = SKILLS[skillId];
+                  const skill = gameData?.skills[skillId];
                   if (!skill) return null;
                   return (
                     <div key={skillId} style={styles.spellItem}>
                       <div style={styles.spellName}>
-                        {skill.icon} {skill.name}（消費MP: {skill.mpCost}）
+                        {skill.name}（消費MP: {skill.mp_cost} / 威力:{" "}
+                        {skill.power}）
                       </div>
-                      <div style={styles.spellDesc}>{skill.description}</div>
                     </div>
                   );
                 })
               ) : (
-                <div style={styles.spellDesc}>まだ魔法を覚えていません</div>
+                <div style={styles.spellEmpty}>まだスキルを覚えていません</div>
               )}
             </div>
 
@@ -545,7 +554,7 @@ const styles = {
     padding: "4px",
     border: "1px solid #533483",
   },
-  modalRole: {
+  modalLevel: {
     fontSize: "12px",
     color: "#ffcc00",
     fontWeight: "bold",
@@ -590,10 +599,9 @@ const styles = {
     fontSize: "13px",
     fontWeight: "bold",
   },
-  spellDesc: {
+  spellEmpty: {
     fontSize: "11px",
     color: "#ccc",
-    paddingLeft: "12px",
   },
   modalActions: {
     display: "flex",
