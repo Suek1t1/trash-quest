@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { acceptsGameImageSize, gameImageMimes, isGameImageUrl } from "@/lib/admin/images";
-import { adminInputClass } from "./admin-fields";
+import { AdminFeedback, adminInputClass, adminSecondaryClass } from "./admin-fields";
 
 export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
   const input = useRef<HTMLInputElement>(null);
@@ -50,7 +50,8 @@ export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
           type="file"
           name="image_file"
           accept={gameImageMimes.join(",")}
-          className={adminInputClass}
+          className={`${adminInputClass} file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:font-medium hover:file:bg-slate-300`}
+          aria-invalid={error ? true : undefined}
           onChange={(event) => {
             const el = event.currentTarget;
             const file = el.files?.[0];
@@ -67,11 +68,11 @@ export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
         />
       </label>
       <p className="text-xs text-slate-600">GIF・PNG・JPEG・WebP、4 MiB以下。ファイルを選ぶと画像URLより優先されます。</p>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {error && <AdminFeedback state={{ status: "error", message: error }} />}
       {(filePreview || error) && (
         <button
           type="button"
-          className="underline"
+          className={adminSecondaryClass}
           onClick={() => {
             if (input.current) {
               input.current.value = "";

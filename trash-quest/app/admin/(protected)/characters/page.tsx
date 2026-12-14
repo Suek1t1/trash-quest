@@ -4,7 +4,8 @@ import { deleteCharacter } from "@/lib/admin/character-actions";
 import { characterNumbers } from "@/lib/admin/characters";
 import { isGameImageUrl } from "@/lib/admin/images";
 import type { CharacterMaster } from "@/lib/use-game-data";
-import { AdminFeedback } from "../components/admin-fields";
+import { AdminDisclosure, AdminFeedback } from "../components/admin-fields";
+import { AdminPageHeader } from "../components/admin-page-header";
 import { DeleteMasterForm } from "../components/delete-master-form";
 import { CharacterForm } from "./character-form";
 
@@ -29,17 +30,18 @@ export default async function AdminCharactersPage({
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">キャラクター管理</h1>
-      {deleted === "1" && <AdminFeedback state={{ status: "success", message: "キャラクターを削除しました。" }} />}
-      {skillOptions ? (
-        <details className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer font-medium">キャラクターを追加</summary>
-          <div className="mt-4"><CharacterForm skills={skillOptions} /></div>
-        </details>
-      ) : (
-        <p role="alert" className="mt-4 text-red-700">スキル一覧を取得できないため、追加・編集できません。</p>
-      )}
-      {characters.error && <p role="alert" className="mt-4 text-red-700">キャラクター一覧を取得できませんでした。</p>}
+      <AdminPageHeader section="characters" />
+      <div className="space-y-3">
+        {deleted === "1" && <AdminFeedback state={{ status: "success", message: "キャラクターを削除しました。" }} />}
+        {skillOptions ? (
+          <AdminDisclosure label="キャラクターを追加" primary>
+            <CharacterForm skills={skillOptions} />
+          </AdminDisclosure>
+        ) : (
+          <AdminFeedback state={{ status: "error", message: "スキル一覧を取得できないため、追加・編集できません。" }} />
+        )}
+        {characters.error && <AdminFeedback state={{ status: "error", message: "キャラクター一覧を取得できませんでした。" }} />}
+      </div>
       {rows?.length === 0 && <p className="mt-4">キャラクターはまだ登録されていません。</p>}
       {!!rows?.length && (
         <ul aria-label="キャラクター一覧" className="mt-5 grid items-start gap-3 lg:grid-cols-2">
@@ -63,10 +65,9 @@ export default async function AdminCharactersPage({
                 </dl>
                 <p className="break-words">スキル {character.skills.map((id) => skillNames.get(id) ?? id).join("、") || "なし"}</p>
                 {skillOptions && (
-                  <details>
-                    <summary className="cursor-pointer" aria-label={`${character.name}を編集`}>編集</summary>
-                    <div className="mt-3"><CharacterForm character={character} skills={skillOptions} /></div>
-                  </details>
+                  <AdminDisclosure label="編集" subject={character.name}>
+                    <CharacterForm character={character} skills={skillOptions} />
+                  </AdminDisclosure>
                 )}
                 <DeleteMasterForm remove={deleteCharacter.bind(null, character.character_id)} name={character.name} />
               </li>

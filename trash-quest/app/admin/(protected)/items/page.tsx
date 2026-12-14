@@ -2,7 +2,8 @@ import Image from "next/image";
 import { requireAdmin } from "@/lib/admin/auth";
 import { deleteItem } from "@/lib/admin/item-actions";
 import { isGameImageUrl } from "@/lib/admin/images";
-import { AdminFeedback } from "../components/admin-fields";
+import { AdminDisclosure, AdminFeedback } from "../components/admin-fields";
+import { AdminPageHeader } from "../components/admin-page-header";
 import { DeleteMasterForm } from "../components/delete-master-form";
 import { ItemForm } from "./item-form";
 
@@ -20,13 +21,14 @@ export default async function AdminItemsPage({
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">アイテム管理</h1>
-      {deleted === "1" && <AdminFeedback state={{ status: "success", message: "アイテムを削除しました。" }} />}
-      <details className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
-        <summary className="cursor-pointer font-medium">アイテムを追加</summary>
-        <div className="mt-4"><ItemForm /></div>
-      </details>
-      {error && <p role="alert" className="mt-4 text-red-700">アイテム一覧を取得できませんでした。</p>}
+      <AdminPageHeader section="items" />
+      <div className="space-y-3">
+        {deleted === "1" && <AdminFeedback state={{ status: "success", message: "アイテムを削除しました。" }} />}
+        <AdminDisclosure label="アイテムを追加" primary>
+          <ItemForm />
+        </AdminDisclosure>
+        {error && <AdminFeedback state={{ status: "error", message: "アイテム一覧を取得できませんでした。" }} />}
+      </div>
       {items?.length === 0 && <p className="mt-4">アイテムはまだ登録されていません。</p>}
       {!!items?.length && (
         <ul aria-label="アイテム一覧" className="mt-5 grid items-start gap-3 lg:grid-cols-2">
@@ -47,10 +49,9 @@ export default async function AdminItemsPage({
                 <div><dt>HP回復量</dt><dd className="tabular-nums">{item.heal_hp}</dd></div>
                 <div><dt>MP回復量</dt><dd className="tabular-nums">{item.heal_mp}</dd></div>
               </dl>
-              <details>
-                <summary className="cursor-pointer" aria-label={`${item.name}を編集`}>編集</summary>
-                <div className="mt-3"><ItemForm item={item} /></div>
-              </details>
+              <AdminDisclosure label="編集" subject={item.name}>
+                <ItemForm item={item} />
+              </AdminDisclosure>
               <DeleteMasterForm remove={deleteItem.bind(null, item.item_id)} name={item.name} />
             </li>
           ))}

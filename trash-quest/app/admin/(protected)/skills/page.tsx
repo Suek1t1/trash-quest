@@ -1,5 +1,7 @@
 import { requireAdmin } from "@/lib/admin/auth";
 import { deleteSkill } from "@/lib/admin/skill-actions";
+import { AdminDisclosure, AdminFeedback } from "../components/admin-fields";
+import { AdminPageHeader } from "../components/admin-page-header";
 import { DeleteMasterForm } from "../components/delete-master-form";
 import { SkillForm } from "./skill-form";
 
@@ -17,15 +19,14 @@ export default async function AdminSkillsPage({
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">スキル管理</h1>
-      {deleted === "1" && <p role="status" className="mt-3 text-sm text-green-800">スキルを削除しました。</p>}
-      <details className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
-        <summary className="cursor-pointer font-medium">スキルを追加</summary>
-        <div className="mt-4">
+      <AdminPageHeader section="skills" />
+      <div className="space-y-3">
+        {deleted === "1" && <AdminFeedback state={{ status: "success", message: "スキルを削除しました。" }} />}
+        <AdminDisclosure label="スキルを追加" primary>
           <SkillForm />
-        </div>
-      </details>
-      {error && <p role="alert" className="mt-4 text-red-700">スキル一覧を取得できませんでした。</p>}
+        </AdminDisclosure>
+        {error && <AdminFeedback state={{ status: "error", message: "スキル一覧を取得できませんでした。" }} />}
+      </div>
       {skills?.length === 0 && <p className="mt-4">スキルはまだ登録されていません。</p>}
       {skills && skills.length > 0 && (
         <div className="mt-5 overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -49,14 +50,9 @@ export default async function AdminSkillsPage({
                   <td className="px-4 py-3 tabular-nums">{skill.power}</td>
                   <td className="px-4 py-3 tabular-nums">{skill.unlock_level}</td>
                   <td className="space-y-2 px-4 py-3">
-                    <details>
-                      <summary className="cursor-pointer whitespace-nowrap" aria-label={`${skill.name}を編集`}>
-                        編集
-                      </summary>
-                      <div className="mt-3 min-w-52">
-                        <SkillForm skill={skill} />
-                      </div>
-                    </details>
+                    <AdminDisclosure label="編集" subject={skill.name}>
+                      <SkillForm skill={skill} />
+                    </AdminDisclosure>
                     <DeleteMasterForm remove={deleteSkill.bind(null, skill.skill_id)} name={skill.name} />
                   </td>
                 </tr>
