@@ -46,7 +46,7 @@ cp supabase/migrations/000[1-3]_*.sql "$legacy/supabase/migrations/"
 supabase start --workdir "$legacy"
 supabase db query --workdir "$legacy" --file "$PWD/supabase/tests/fixtures/legacy-before-admin.sql"
 cp supabase/migrations/000[4-9]_*.sql "$legacy/supabase/migrations/"
-cp supabase/migrations/001[01]_*.sql "$legacy/supabase/migrations/"
+cp supabase/migrations/001[012]_*.sql "$legacy/supabase/migrations/"
 supabase db push --workdir "$legacy"
 supabase db query --workdir "$legacy" --file "$PWD/supabase/seed.sql"
 supabase db query --workdir "$legacy" --read-only --file "$PWD/supabase/tests/master-permissions.sql"
@@ -131,6 +131,10 @@ npm run local:dev
 
 新規のキャラ登録だけでは所持キャラクターやガチャ枠は追加されない。ゲーム側は `useGameData()` の再取得またはページ再読み込みで変更を読み込む。
 
+## 初期プレイヤー作成の確認
+
+`0012_initialize_player.sql` は、初回のプレイヤー・ウォレット・統計・初期キャラクターの作成を1トランザクションにまとめる。ローカルで `mise run db:setup` を実行してから `mise run test:integration` で、同じゲストIDの同時作成、作成失敗時のロールバック、再実行時の既存データ保持を確認できる。mise を使わない場合はアプリルートで `npm run local:setup && npm run local:test` を実行する。
+
 ## 履歴のない既存DBへの適用
 
 以下はチームの承認後に実施する手順。ローカルでの検証が済むまでは共有DBへ適用しない。
@@ -138,7 +142,7 @@ npm run local:dev
 1. 対象プロジェクトを照合し、DashboardのData API設定で `public` が公開され、`private` が公開対象に含まれていないことを確認する。スキーマの退避と利用可能な復旧手段を確認する。
 2. 読み取りでMigration履歴・マスタのポリシーと実効権限・旧関数の依存先・スキルの外部キーと入力制約を再確認する。`0001`〜`0003` の履歴がない場合は、現在の定義を互換ベースラインとして採用するかチームで判断する。意図的に残す型・既定値・制約の差分を記録する。
 3. ベースライン採用が承認された場合のみ、対象を確認したSupabase CLI v3で `supabase migration repair 0001 0002 0003 --status applied --remote` により履歴を整備する。このコマンドは旧SQLを再実行しない。採用が決まっていない場合はここで止める。
-4. `supabase db push --remote --dry-run` で対象が未適用の `0004`〜`0011` だけであることを確認し、承認済みの作業枠で昇順に適用する。`0006` が既存ポリシーとGRANTを同一トランザクション内で切り替える。調査外のポリシーや権限で停止した場合は原因を調べてから再開する。
+4. `supabase db push --remote --dry-run` で対象が未適用の `0004`〜`0012` だけであることを確認し、承認済みの作業枠で昇順に適用する。`0006` が既存ポリシーとGRANTを同一トランザクション内で切り替える。調査外のポリシーや権限で停止した場合は原因を調べてから再開する。
 5. 新しい管理者アカウントを発行・付与し、公開読み取りと認可を再確認してからアプリを出す。旧 `players.is_admin` は新テーブルにコピーしない。公開サインアップを無効にする運用はDashboardで確認する。
 
 一般公開前に、旧プレイヤーポリシーと `guest-*` の認可を別途見直す。

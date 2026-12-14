@@ -9,6 +9,65 @@ const masters = [
   "stage_battles", "stages",
 ];
 
+test("初期プレイヤーを同時に作成しても一組だけ作り、失敗や再実行で既存データを変えない", async (t) => {
+  const { anon, member, memberLogin } = await signedInClients();
+  const id = `guest-init-${randomUUID()}`;
+  const args = { p_player_id: id, p_starter_character_id: null };
+  t.after(async () => {
+    succeeded(await anon.from("players").delete().eq("player_id", id), "検証ゲストの後処理");
+  });
+
+  const starter = succeeded(
+    await anon.from("characters").select("character_id").order("character_id").limit(1).single(),
+    "初期キャラクターを取得",
+  );
+  const invalidStarter = `missing-${randomUUID()}`;
+  const denied = await anon.rpc("initialize_player", { ...args, p_player_id: memberLogin.user.id });
+  assert.equal(denied.error?.code, "42501", "未認証では認証ユーザーのIDを初期化できない");
+  const deniedMember = await member.rpc("initialize_player", args);
+  assert.equal(deniedMember.error?.code, "42501", "認証ユーザーは別のゲストIDを初期化できない");
+  const invalid = await anon.rpc("initialize_player", { ...args, p_starter_character_id: invalidStarter });
+  assert.equal(invalid.error?.code, "23503", "存在しない初期キャラクターを拒否");
+  const partial = succeeded(await anon.from("players").select("player_id").eq("player_id", id), "失敗後のプレイヤーを確認");
+  assert.deepEqual(partial, [], "途中で失敗した作成はロールバックされる");
+
+  const concurrent = await Promise.all(Array.from({ length: 4 }, () => (
+    anon.rpc("initialize_player", { ...args, p_starter_character_id: starter.character_id })
+  )));
+  const created = concurrent.map((result) => succeeded(result, "同時初期化"));
+  assert.equal(created.filter((value) => value === true).length, 1);
+  assert.equal(created.filter((value) => value === false).length, 3);
+
+  const player = succeeded(
+    await anon.from("players").select("favorite_player_character_id").eq("player_id", id).single(),
+    "初期プレイヤーを取得",
+  );
+  const owned = succeeded(
+    await anon.from("player_characters").select("id, character_id, party_slot").eq("player_id", id).single(),
+    "初期所持キャラクターを取得",
+  );
+  assert.deepEqual(owned, { id: player.favorite_player_character_id, character_id: starter.character_id, party_slot: 1 });
+  const wallet = succeeded(
+    await anon.from("player_wallets").select("gold, enhance_materials").eq("player_id", id).single(),
+    "初期ウォレットを取得",
+  );
+  assert.deepEqual(wallet, { gold: 500, enhance_materials: 5 });
+  const stats = succeeded(
+    await anon.from("player_stats").select("highest_floor").eq("player_id", id).single(),
+    "初期統計を取得",
+  );
+  assert.equal(stats.highest_floor, 1);
+
+  succeeded(await anon.from("player_wallets").update({ gold: 731 }).eq("player_id", id), "検証用に所持金を変更");
+  const retry = await anon.rpc("initialize_player", { ...args, p_starter_character_id: invalidStarter });
+  assert.equal(succeeded(retry, "既存プレイヤーに対する再実行"), false);
+  const currentWallet = succeeded(
+    await anon.from("player_wallets").select("gold").eq("player_id", id).single(),
+    "再実行後のウォレットを取得",
+  );
+  assert.equal(currentWallet.gold, 731);
+});
+
 function setting(name) {
   const value = process.env[name];
   assert.ok(value, `${name} を隔離したローカル環境向けに設定してください。`);
