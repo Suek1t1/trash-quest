@@ -39,3 +39,15 @@ npm test && npm run local:setup && npm run local:audit && npm run local:test && 
 型チェックのみ実行する場合は、アプリディレクトリで `npx next typegen && npx tsc --noEmit` を使う。
 
 `local:dev` と `local:build` は公開接続情報をローカルCLIから取得するため、手動で `.env.local` を作成する必要はない。ゲームマスタの取得記録、旧スキーマの検証、管理画面の確認手順は [Supabaseの手順](supabase/README.md) を参照。
+
+## CI
+
+Pull Request の作成・更新時と `main` への push 時に GitHub Actions の **CI / Check** が実行される。Ubuntu ランナー上の Docker で毎回新しい Local Supabase を用意し、次の順に確認する。
+
+1. 単体テスト
+2. Local Supabase の起動、Migration と seed の適用、テストアカウントの作成
+3. 11マスタの権限監査
+4. DB・Storage の結合テスト（管理者認可と、プレイヤー初期化の同時実行・ロールバック・再実行を含む）
+5. Next.js のビルドと型チェック
+
+失敗したら PR の **Checks** またはリポジトリの **Actions** から **Check** のログを開き、最初に失敗したコマンドを確認する。ローカルでも、依存関係をインストールして Docker を起動したうえで、リポジトリルートから `mise run check` を実行すると同じ順序で確認できる。
