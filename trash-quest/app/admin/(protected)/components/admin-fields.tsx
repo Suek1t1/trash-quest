@@ -1,35 +1,22 @@
-import type { ReactNode } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 import { integerMax, type AdminActionState, type AdminNumberField } from "@/lib/admin/fields";
 
-const focusClass = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
-const controlClass = `inline-flex min-h-10 cursor-pointer items-center justify-center gap-1 rounded-md border px-3 py-2 text-sm font-medium ${focusClass} disabled:cursor-not-allowed disabled:opacity-60`;
-export const adminInputClass = `mt-1 block w-full rounded-md border border-slate-400 bg-white px-3 py-2 ${focusClass}`;
-export const adminSaveClass = `${controlClass} border-slate-900 bg-slate-900 text-white hover:bg-slate-700`;
-export const adminSecondaryClass = `${controlClass} border-slate-400 bg-white text-slate-900 hover:bg-slate-100`;
-export const adminDangerClass = `${controlClass} border-red-700 bg-red-700 text-white hover:bg-red-800`;
-export const adminDangerOutlineClass = `${controlClass} border-red-700 bg-white text-red-800 hover:bg-red-50`;
+export const adminFocusClass = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
+const control = `inline-flex min-h-10 cursor-pointer items-center justify-center gap-1 rounded-md border px-3 py-2 text-sm font-medium whitespace-nowrap ${adminFocusClass} disabled:cursor-not-allowed disabled:opacity-60`;
+export const adminInputClass = `mt-1 block w-full min-w-0 rounded-md border border-slate-400 bg-white px-3 py-2 ${adminFocusClass}`;
+export const adminButtonClass = {
+  primary: `${control} border-slate-900 bg-slate-900 text-white enabled:hover:bg-slate-700`,
+  secondary: `${control} border-slate-400 bg-white text-slate-900 enabled:hover:bg-slate-100`,
+  danger: `${control} border-red-300 bg-white text-red-800 enabled:hover:bg-red-50`,
+  dangerConfirm: `${control} border-red-700 bg-red-700 text-white enabled:hover:bg-red-800`,
+};
 
-export function AdminDisclosure({
-  label,
-  subject,
-  primary = false,
-  children,
-}: {
-  label: string;
-  subject?: string;
-  primary?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <details className={primary ? "group/disclosure rounded-lg border border-slate-300 bg-white p-4" : "group/disclosure"}>
-      <summary className={`list-none [&::-webkit-details-marker]:hidden ${primary ? adminSaveClass : adminSecondaryClass}`}>
-        <span className="group-open/disclosure:hidden">{label}</span>
-        <span className="hidden group-open/disclosure:inline">閉じる<span className="sr-only">（{label}）</span></span>
-        {subject && <span className="sr-only">（{subject}）</span>}
-      </summary>
-      <div className="mt-3 min-w-52 border-l-2 border-slate-300 pl-3">{children}</div>
-    </details>
-  );
+export function AdminButton({
+  variant = "secondary",
+  type = "button",
+  ...props
+}: Omit<ComponentPropsWithoutRef<"button">, "className"> & { variant?: keyof typeof adminButtonClass }) {
+  return <button {...props} type={type} className={adminButtonClass[variant]} />;
 }
 
 export function AdminFeedback({ state }: { state: AdminActionState }) {

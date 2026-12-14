@@ -1,11 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { acceptsGameImageSize, gameImageMimes, isGameImageUrl } from "@/lib/admin/images";
-import { AdminFeedback, adminInputClass, adminSecondaryClass } from "./admin-fields";
+import { AdminButton, AdminFeedback, adminInputClass } from "./admin-fields";
 
-export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
+export function GameImageFields({ imageUrl = "", children }: { imageUrl?: string; children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const [draftUrl, setDraftUrl] = useState<string>();
   const [filePreview, setFilePreview] = useState<string>();
@@ -15,24 +15,19 @@ export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
     if (filePreview) return () => URL.revokeObjectURL(filePreview);
   }, [filePreview]);
 
-  useEffect(() => {
-    const fileInput = input.current;
-    const form = fileInput?.form;
-    function reset() {
-      fileInput?.setCustomValidity("");
-      setDraftUrl(undefined);
-      setFilePreview(undefined);
-      setError("");
-    }
-    form?.addEventListener("reset", reset);
-    return () => form?.removeEventListener("reset", reset);
-  }, []);
-
   const url = (draftUrl ?? imageUrl).trim();
   const preview = filePreview ?? (isGameImageUrl(url) ? url : undefined);
 
   return (
-    <div className="space-y-2 sm:col-span-2">
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+        <div className="grid h-24 w-32 place-items-center rounded-md border border-slate-200 bg-slate-50">
+          {preview ? (
+            <Image src={preview} alt="画像のプレビュー" width={128} height={96} unoptimized className="h-24 w-32 rounded-md object-contain" />
+          ) : <span className="text-xs text-slate-600">画像未指定</span>}
+        </div>
+        <div className="min-w-0 space-y-3">{children}</div>
+      </div>
       <label className="block font-medium">
         画像URL
         <input
@@ -70,9 +65,7 @@ export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
       <p className="text-xs text-slate-600">GIF・PNG・JPEG・WebP、4 MiB以下。ファイルを選ぶと画像URLより優先されます。</p>
       {error && <AdminFeedback state={{ status: "error", message: error }} />}
       {(filePreview || error) && (
-        <button
-          type="button"
-          className={adminSecondaryClass}
+        <AdminButton
           onClick={() => {
             if (input.current) {
               input.current.value = "";
@@ -83,10 +76,7 @@ export function GameImageFields({ imageUrl = "" }: { imageUrl?: string }) {
           }}
         >
           選択を解除
-        </button>
-      )}
-      {preview && (
-        <Image src={preview} alt="画像のプレビュー" width={128} height={96} unoptimized className="h-24 w-32 rounded border border-slate-200 object-contain" />
+        </AdminButton>
       )}
     </div>
   );

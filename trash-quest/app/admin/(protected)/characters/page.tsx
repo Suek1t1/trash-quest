@@ -1,13 +1,6 @@
-import Image from "next/image";
 import { requireAdmin } from "@/lib/admin/auth";
-import { deleteCharacter } from "@/lib/admin/character-actions";
-import { characterNumbers } from "@/lib/admin/characters";
-import { isGameImageUrl } from "@/lib/admin/images";
 import type { CharacterMaster } from "@/lib/use-game-data";
-import { AdminDisclosure, AdminFeedback } from "../components/admin-fields";
-import { AdminPageHeader } from "../components/admin-page-header";
-import { DeleteMasterForm } from "../components/delete-master-form";
-import { CharacterForm } from "./character-form";
+import { CharacterList } from "./character-list";
 
 type CharacterWithLinks = Omit<CharacterMaster, "skills"> & { character_skills: { skill_id: string }[] };
 
@@ -25,56 +18,17 @@ export default async function AdminCharactersPage({
     supabase.from("skills").select("skill_id, name").order("skill_id"),
   ]);
   const skillOptions: { skill_id: string; name: string }[] | null = skills.data;
-  const skillNames = new Map(skillOptions?.map(({ skill_id, name }) => [skill_id, name]));
   const rows: CharacterWithLinks[] | null = characters.data;
 
   return (
-    <>
-      <AdminPageHeader section="characters" />
-      <div className="space-y-3">
-        {deleted === "1" && <AdminFeedback state={{ status: "success", message: "キャラクターを削除しました。" }} />}
-        {skillOptions ? (
-          <AdminDisclosure label="キャラクターを追加" primary>
-            <CharacterForm skills={skillOptions} />
-          </AdminDisclosure>
-        ) : (
-          <AdminFeedback state={{ status: "error", message: "スキル一覧を取得できないため、追加・編集できません。" }} />
-        )}
-        {characters.error && <AdminFeedback state={{ status: "error", message: "キャラクター一覧を取得できませんでした。" }} />}
-      </div>
-      {rows?.length === 0 && <p className="mt-4">キャラクターはまだ登録されていません。</p>}
-      {!!rows?.length && (
-        <ul aria-label="キャラクター一覧" className="mt-5 grid items-start gap-3 lg:grid-cols-2">
-          {rows.map(({ character_skills, ...row }) => {
-            const character = { ...row, skills: character_skills.map(({ skill_id }) => skill_id).sort() };
-            return (
-              <li key={character.character_id} className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
-                <div className="flex items-start gap-3">
-                  {isGameImageUrl(character.image_url) && (
-                    <Image src={character.image_url} alt="" width={72} height={72} unoptimized className="h-[72px] w-[72px] shrink-0 object-contain" />
-                  )}
-                  <div className="min-w-0">
-                    <h2 className="break-words font-semibold">{character.name}</h2>
-                    <p className="break-all font-mono text-xs text-slate-600">{character.character_id}</p>
-                  </div>
-                </div>
-                <dl className="grid grid-cols-4 gap-2">
-                  {characterNumbers.map(({ name, label }) => (
-                    <div key={name}><dt>{label}</dt><dd className="tabular-nums">{character[name]}</dd></div>
-                  ))}
-                </dl>
-                <p className="break-words">スキル {character.skills.map((id) => skillNames.get(id) ?? id).join("、") || "なし"}</p>
-                {skillOptions && (
-                  <AdminDisclosure label="編集" subject={character.name}>
-                    <CharacterForm character={character} skills={skillOptions} />
-                  </AdminDisclosure>
-                )}
-                <DeleteMasterForm remove={deleteCharacter.bind(null, character.character_id)} name={character.name} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </>
+    <CharacterList
+      characters={rows?.map(({ character_skills, ...row }) => ({
+        ...row,
+        skills: character_skills.map(({ skill_id }) => skill_id).sort(),
+      })) ?? null}
+      skills={skillOptions}
+      error={!!characters.error}
+      deleted={deleted === "1"}
+    />
   );
 }
