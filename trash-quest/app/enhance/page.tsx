@@ -1,367 +1,270 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { resultWait } from "@/app/clean/wait";
-import type { CharacterId } from "@/lib/data/characters";
-import { SKILLS, SKILL_IDS } from "@/lib/game";
-import {
-  enhanceCharacter,
-  EXP_PER_MATERIAL,
-  getCharacterStats,
-  savePlayer,
-  type EnhanceResult,
-} from "@/lib/player";
+import { getCharacterStats, savePlayer } from "@/lib/player";
+import { useGameData } from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
-type AnimStage = "leveling" | "stats" | "skill" | "done";
+import LevelUpResult, { type LevelResult } from "./level-up-result";
 
 export default function EnhancePage() {
   const player = usePlayer();
+  const { data: gameData, loading } = useGameData();
 
-  const [selectedId, setSelectedId] = useState<CharacterId>("hero");
-  const [useCount, setUseCount] = useState<number>(1);
-  const [enhanceResult, setEnhanceResult] = useState<EnhanceResult | null>(null);
-  const [toastMessage, setToastMessage] = useState("");
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [notice, setNotice] = useState<string>("");
+  const [levelUpResult, setLevelUpResult] = useState<LevelResult | null>(null);
 
-  // レベルアップ演出用のステート（level-up-result.tsx から移植）
-  const [animStage, setAnimStage] = useState<AnimStage>("leveling");
-  const [displayLevel, setDisplayLevel] = useState(1);
-  const [displayExp, setDisplayExp] = useState(0);
-  const [displayExpToNext, setDisplayExpToNext] = useState(75);
-  const [gaugeWidth, setGaugeWidth] = useState(0);
-  const [gaugeTransition, setGaugeTransition] = useState("none");
-  const [levelBanner, setLevelBanner] = useState<number | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    window.setTimeout(() => setToastMessage(""), 2200);
-  };
-
-  // 選択中キャラが所持リストにない場合は hero に戻す
-  const currentSelectedId = player.ownedCharacterIds.includes(selectedId)
-    ? selectedId
-    : "hero";
-  const selectedStats = getCharacterStats(player, currentSelectedId);
-  const maxUsable = Math.max(1, player.enhanceMaterials);
-  const effectiveCount = Math.min(useCount, player.enhanceMaterials);
-
-  // レベルアップ演出アニメーション実行
   useEffect(() => {
-    if (!enhanceResult) return;
-    let cancelled = false;
+    if (
+      player.ownedCharacterIds.length > 0 &&
+      !player.ownedCharacterIds.includes(selectedId)
+    ) {
+      setSelectedId(player.ownedCharacterIds[0]);
+    }
+  }, [player.ownedCharacterIds, selectedId]);
 
-    const { before, after, levelsGained, unlockedSkills } = enhanceResult;
-    setAnimStage("leveling");
-    setDisplayLevel(before.level);
-    setDisplayExp(before.exp);
-    setDisplayExpToNext(before.expToNext);
-    setGaugeTransition("none");
-    setGaugeWidth((before.exp / before.expToNext) * 100);
-    setLevelBanner(null);
+  const currentStats = useMemo(() => {
+    if (!selectedId) return null;
+    return getCharacterStats(player, selectedId, gameData);
+  }, [player, selectedId, gameData]);
 
-    const animateExp = async () => {
-      const fast = levelsGained > 3;
-      const fillDuration = fast ? 190 : 750;
-      const resetDuration = fast ? 55 : 160;
-      let level = before.level;
-      let expToNext = before.expToNext;
+  const nextLevel = (currentStats?.level ?? 1) + 1;
+  const requiredGold = (currentStats?.level ?? 1) * 100;
+  const requiredMaterials = Math.max(1, Math.floor(nextLevel / 2));
 
-      await resultWait(180);
-      for (let index = 0; index < levelsGained; index += 1) {
-        if (cancelled) return;
-        setGaugeTransition(`width ${fillDuration}ms linear`);
-        setDisplayExp(expToNext);
-        setGaugeWidth(100);
-        await resultWait(fillDuration);
-        if (cancelled) return;
-
-        level += 1;
-        expToNext += 12;
-        setDisplayLevel(level);
-        setDisplayExp(0);
-        setDisplayExpToNext(expToNext);
-        setGaugeTransition("none");
-        setGaugeWidth(0);
-        setLevelBanner(index + 1);
-        await resultWait(resetDuration);
-      }
-
-      if (cancelled) return;
-      const finalFillDuration = fast ? 300 : 600;
-      setLevelBanner(null);
-      setGaugeTransition(`width ${finalFillDuration}ms ease-out`);
-      await resultWait(20);
-      setDisplayExp(after.exp);
-      setDisplayExpToNext(after.expToNext);
-      setGaugeWidth((after.exp / after.expToNext) * 100);
-      await resultWait(finalFillDuration + 180);
-      if (cancelled) return;
-
-      setAnimStage("stats");
-      await resultWait(700);
-      if (cancelled) return;
-      if (unlockedSkills.length > 0) {
-        setAnimStage("skill");
-        await resultWait(850);
-        if (cancelled) return;
-      }
-      setAnimStage("done");
+  const nextPreviewStats = useMemo(() => {
+    if (!selectedId) return null;
+    const simulatedPlayer = {
+      ...player,
+      characterLevels: {
+        ...player.characterLevels,
+        [selectedId]: nextLevel,
+      },
     };
+    return getCharacterStats(simulatedPlayer, selectedId, gameData);
+  }, [player, selectedId, nextLevel, gameData]);
 
-    void animateExp();
-    return () => {
-      cancelled = true;
-    };
-  }, [enhanceResult]);
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => setNotice(""), 2400);
+  };
 
   const handleEnhance = () => {
-    if (player.enhanceMaterials <= 0) {
-      showToast("⚠️ 強化素材がありません！掃除クエストで集めよう");
+    if (!selectedId || !currentStats) return;
+
+    if (player.gold < requiredGold) {
+      showNotice("⚠️ ゴールドが足りません！");
       return;
     }
-    const countToUse = Math.max(1, Math.min(useCount, player.enhanceMaterials));
-    const result = enhanceCharacter(player, currentSelectedId, countToUse);
-    if (!result) return;
+    if (player.enhanceMaterials < requiredMaterials) {
+      showNotice("⚠️ 強化素材（💎）が足りません！");
+      return;
+    }
 
-    savePlayer(result.player);
-    setEnhanceResult(result);
-    setUseCount(1);
+    const updatedPlayer = {
+      ...player,
+      gold: player.gold - requiredGold,
+      enhanceMaterials: player.enhanceMaterials - requiredMaterials,
+      characterLevels: {
+        ...player.characterLevels,
+        [selectedId]: nextLevel,
+      },
+      stats: {
+        ...player.stats,
+        totalEnhancements: player.stats.totalEnhancements + 1,
+      },
+    };
+
+    const afterStats = getCharacterStats(updatedPlayer, selectedId, gameData);
+    savePlayer(updatedPlayer);
+
+    setLevelUpResult({
+      beforeStats: currentStats,
+      afterStats,
+      earnedExp: 100,
+    });
   };
 
-  // レベルアップ演出画面（選択したキャラクターで再生）
-  if (enhanceResult) {
-    const { before, after, earnedExp, unlockedSkills } = enhanceResult;
-    const stageOrder: AnimStage[] = ["leveling", "stats", "skill", "done"];
-    const atLeast = (target: AnimStage) =>
-      stageOrder.indexOf(animStage) >= stageOrder.indexOf(target);
-
-    const statRows = [
-      ["HP", before.maxHp, after.maxHp - before.maxHp],
-      ["MP", before.maxMp, after.maxMp - before.maxMp],
-      ["攻撃力", before.attack, after.attack - before.attack],
-      ["防御力", before.defense, after.defense - before.defense],
-    ] as const;
-
+  if (levelUpResult) {
     return (
-      <main
-        style={{
-          ...styles.resultPage,
-          cursor: animStage === "done" ? "pointer" : "default",
-        }}
-        onClick={() => animStage === "done" && setEnhanceResult(null)}
-        role={animStage === "done" ? "button" : undefined}
-        tabIndex={animStage === "done" ? 0 : -1}
-      >
-        <div style={styles.expTitle}>ENHANCE RESULT</div>
-        <img
-          src={after.image}
-          alt={after.name}
-          style={styles.resultHero}
-        />
-        <div style={styles.resultCharName}>{after.name}</div>
-        <div style={styles.levelLabel}>LV {displayLevel}</div>
-        <div style={styles.earnedExp}>獲得EXP +{earnedExp}</div>
-
-        <div style={styles.expTrack}>
-          <div
-            style={{
-              ...styles.expFill,
-              width: `${gaugeWidth}%`,
-              transition: gaugeTransition,
-            }}
-          />
-        </div>
-        <div style={styles.expValue}>
-          {displayExp} / {displayExpToNext}
-        </div>
-
-        {levelBanner !== null && (
-          <div key={levelBanner} style={styles.levelUpBanner}>
-            LEVEL UP!
-          </div>
-        )}
-
-        {atLeast("stats") && (
-          <section style={styles.statPanel}>
-            {statRows.map(([label, prevVal, increase]) => (
-              <div key={label} style={styles.statRow}>
-                <span>{label}</span>
-                <span>
-                  {prevVal}{" "}
-                  <strong style={styles.increase}>+{increase}</strong>
-                </span>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {atLeast("skill") &&
-          SKILL_IDS.filter((id) => unlockedSkills.includes(id)).map((id) => (
-            <section key={id} style={styles.skillCard}>
-              <div style={styles.newMagic}>NEW MAGIC!</div>
-              <div style={styles.fireIcon}>{SKILLS[id].icon}</div>
-              <strong style={styles.skillName}>{SKILLS[id].name}</strong>
-              <span style={styles.skillDescription}>
-                {SKILLS[id].description}
-              </span>
-            </section>
-          ))}
-
-        <div style={styles.tapHint}>
-          {animStage === "done" ? "画面をタップして強化画面へ戻る" : "強化中…"}
-        </div>
-      </main>
+      <LevelUpResult
+        result={levelUpResult}
+        onComplete={() => setLevelUpResult(null)}
+      />
     );
   }
 
-  const currentExpPercent = Math.min(
-    100,
-    (selectedStats.exp / selectedStats.expToNext) * 100,
-  );
+  const canEnhance =
+    Boolean(currentStats) &&
+    player.gold >= requiredGold &&
+    player.enhanceMaterials >= requiredMaterials;
 
   return (
     <div style={styles.container}>
       {/* 上部ヘッダー */}
       <header style={styles.header}>
-        <Link href="/home" style={styles.homeButton}>
-          🏠 ホーム
+        <Link href="/home" style={styles.backButton}>
+          ◀ ホーム
         </Link>
-        <div style={styles.headerTitle}>キャラクター強化</div>
-        <div style={styles.materialBadge}>
-          <span>💎</span>
-          <strong>{player.enhanceMaterials}</strong>
+        <div style={styles.title}>キャラクター強化</div>
+        <div style={styles.currencyGroup}>
+          <span style={styles.badge}>💰 {player.gold}</span>
+          <span style={styles.badge}>💎 {player.enhanceMaterials}</span>
         </div>
       </header>
 
-      {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
+      {notice && <div style={styles.toast}>{notice}</div>}
 
-      {/* 選択中キャラクターのステータス詳細 */}
-      <section style={styles.selectedPanel}>
-        <div style={styles.selectedTop}>
-          <img
-            src={selectedStats.image}
-            alt={selectedStats.name}
-            style={styles.selectedSprite}
-          />
-          <div style={styles.selectedMainInfo}>
-            <div style={styles.selectedRole}>{selectedStats.role}</div>
-            <div style={styles.selectedNameRow}>
-              <strong style={styles.selectedName}>{selectedStats.name}</strong>
-              <span style={styles.selectedLevel}>LV {selectedStats.level}</span>
-            </div>
-            {/* 現在の経験値ゲージ */}
-            <div style={styles.miniExpTrack}>
-              <div
-                style={{ ...styles.miniExpFill, width: `${currentExpPercent}%` }}
-              />
-            </div>
-            <div style={styles.miniExpText}>
-              EXP {selectedStats.exp} / {selectedStats.expToNext}
-            </div>
-          </div>
-        </div>
+      <main style={styles.content}>
+        {loading ? (
+          <div style={styles.emptyBox}>キャラクター情報を読み込み中...</div>
+        ) : !currentStats ? (
+          <div style={styles.emptyBox}>強化できるキャラクターがいません</div>
+        ) : (
+          <>
+            {/* 選択中キャラクターのステータスカード */}
+            <section style={styles.detailCard}>
+              <div style={styles.heroRow}>
+                <img
+                  src={currentStats.image}
+                  alt={currentStats.name}
+                  style={styles.heroSprite}
+                />
+                <div style={styles.heroMeta}>
+                  <h1 style={styles.heroName}>{currentStats.name}</h1>
+                  <div style={styles.levelDiff}>
+                    <span>Lv.{currentStats.level}</span>
+                    <span style={styles.arrow}>▶</span>
+                    <strong style={styles.nextLevelText}>
+                      Lv.{nextLevel}
+                    </strong>
+                  </div>
+                  <div style={styles.awakeningText}>
+                    限界突破（所持数）: ×{player.characterCounts[selectedId] ?? 1}
+                  </div>
+                </div>
+              </div>
 
-        <div style={styles.selectedStatsGrid}>
-          <div style={styles.statChip}>
-            <span>HP</span>
-            <strong>{selectedStats.maxHp}</strong>
-          </div>
-          <div style={styles.statChip}>
-            <span>MP</span>
-            <strong>{selectedStats.maxMp}</strong>
-          </div>
-          <div style={styles.statChip}>
-            <span>攻撃</span>
-            <strong>{selectedStats.attack}</strong>
-          </div>
-          <div style={styles.statChip}>
-            <span>防御</span>
-            <strong>{selectedStats.defense}</strong>
-          </div>
-        </div>
-      </section>
+              {/* ステータス比較グリッド */}
+              {nextPreviewStats && (
+                <div style={styles.statGrid}>
+                  <div style={styles.statBox}>
+                    <span style={styles.statLabel}>HP</span>
+                    <strong>
+                      {currentStats.maxHp}{" "}
+                      <span style={styles.statUp}>
+                        → {nextPreviewStats.maxHp}
+                      </span>
+                    </strong>
+                  </div>
+                  <div style={styles.statBox}>
+                    <span style={styles.statLabel}>MP</span>
+                    <strong>
+                      {currentStats.maxMp}{" "}
+                      <span style={styles.statUp}>
+                        → {nextPreviewStats.maxMp}
+                      </span>
+                    </strong>
+                  </div>
+                  <div style={styles.statBox}>
+                    <span style={styles.statLabel}>攻撃力</span>
+                    <strong>
+                      {currentStats.attack}{" "}
+                      <span style={styles.statUp}>
+                        → {nextPreviewStats.attack}
+                      </span>
+                    </strong>
+                  </div>
+                  <div style={styles.statBox}>
+                    <span style={styles.statLabel}>防御力</span>
+                    <strong>
+                      {currentStats.defense}{" "}
+                      <span style={styles.statUp}>
+                        → {nextPreviewStats.defense}
+                      </span>
+                    </strong>
+                  </div>
+                </div>
+              )}
 
-      {/* 強化対象キャラクター選択リスト */}
-      <section style={styles.rosterSection}>
-        <div style={styles.sectionLabel}>強化するキャラクターを選択</div>
-        <div style={styles.rosterGrid}>
-          {player.ownedCharacterIds.map((id) => {
-            const stats = getCharacterStats(player, id);
-            const isSelected = id === currentSelectedId;
-            return (
+              {/* 必要コスト ＆ 強化実行ボタン */}
+              <div style={styles.costRow}>
+                <span>
+                  必要ゴールド:{" "}
+                  <strong
+                    style={{
+                      color:
+                        player.gold >= requiredGold ? "#ffe066" : "#ff6b6b",
+                    }}
+                  >
+                    {requiredGold} G
+                  </strong>
+                </span>
+                <span>
+                  必要素材:{" "}
+                  <strong
+                    style={{
+                      color:
+                        player.enhanceMaterials >= requiredMaterials
+                          ? "#7dd3fc"
+                          : "#ff6b6b",
+                    }}
+                  >
+                    💎 ×{requiredMaterials}
+                  </strong>
+                </span>
+              </div>
+
               <button
-                key={id}
                 type="button"
+                disabled={!canEnhance}
+                onClick={handleEnhance}
                 style={{
-                  ...styles.charCard,
-                  borderColor: isSelected ? "#5ce1e6" : "#4c588a",
-                  backgroundColor: isSelected ? "#213555" : "#1a1f38",
-                }}
-                onClick={() => {
-                  setSelectedId(id);
-                  setUseCount(1);
+                  ...styles.enhanceBtn,
+                  opacity: canEnhance ? 1 : 0.45,
+                  cursor: canEnhance ? "pointer" : "not-allowed",
                 }}
               >
-                <span style={styles.cardLevelBadge}>LV {stats.level}</span>
-                <img
-                  src={stats.image}
-                  alt={stats.name}
-                  style={styles.cardSprite}
-                />
-                <div style={styles.cardName}>{stats.name}</div>
+                ✨ レベルアップ強化する
               </button>
-            );
-          })}
-        </div>
-      </section>
+            </section>
 
-      {/* 下部コントロール：素材数選択＆強化実行ボタン */}
-      <footer style={styles.footer}>
-        <div style={styles.materialControlRow}>
-          <span style={styles.materialLabel}>
-            💎 使用数：<strong>{effectiveCount}</strong> 個（+{effectiveCount * EXP_PER_MATERIAL} EXP）
-          </span>
-          <div style={styles.countButtons}>
-            <button
-              type="button"
-              style={styles.countBtn}
-              disabled={player.enhanceMaterials <= 0}
-              onClick={() => setUseCount((c) => Math.max(1, c - 1))}
-            >
-              -
-            </button>
-            <button
-              type="button"
-              style={styles.countBtn}
-              disabled={player.enhanceMaterials <= 0}
-              onClick={() => setUseCount((c) => Math.min(maxUsable, c + 1))}
-            >
-              +
-            </button>
-            <button
-              type="button"
-              style={styles.maxBtn}
-              disabled={player.enhanceMaterials <= 0}
-              onClick={() => setUseCount(maxUsable)}
-            >
-              MAX
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          style={{
-            ...styles.enhanceButton,
-            opacity: player.enhanceMaterials > 0 ? 1 : 0.45,
-          }}
-          onClick={handleEnhance}
-        >
-          💎 強化を実行する
-        </button>
-      </footer>
+            {/* 所持キャラクター一覧 */}
+            <section style={styles.rosterSection}>
+              <h2 style={styles.rosterTitle}>所持キャラクター一覧</h2>
+              <div style={styles.rosterGrid}>
+                {player.ownedCharacterIds.map((charId) => {
+                  const st = getCharacterStats(player, charId, gameData);
+                  const isSelected = charId === selectedId;
+                  return (
+                    <button
+                      key={charId}
+                      type="button"
+                      onClick={() => setSelectedId(charId)}
+                      style={{
+                        ...styles.rosterCard,
+                        borderColor: isSelected ? "#ffe066" : "#3c497a",
+                        backgroundColor: isSelected ? "#26315e" : "#151b33",
+                      }}
+                    >
+                      <img
+                        src={st.image}
+                        alt={st.name}
+                        style={styles.rosterSprite}
+                      />
+                      <span style={styles.rosterName}>{st.name}</span>
+                      <span style={styles.rosterLv}>Lv.{st.level}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
+      </main>
     </div>
   );
 }
@@ -372,367 +275,209 @@ const styles = {
     display: "flex",
     flexDirection: "column" as const,
     width: "100%",
-    maxWidth: "420px",
-    height: "100vh",
+    maxWidth: "460px",
+    minHeight: "100vh",
     margin: "0 auto",
-    backgroundColor: "#111322",
+    backgroundColor: "#111528",
     color: "#fff",
     fontFamily: "'Helvetica Neue', Arial, sans-serif",
-    overflow: "hidden",
   },
   header: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "14px 16px",
-    backgroundColor: "#1a1f38",
-    borderBottom: "2px solid #5ce1e6",
+    gap: "6px",
+    padding: "12px 14px",
+    backgroundColor: "#19203d",
+    borderBottom: "2px solid #ffe066",
   },
-  homeButton: {
-    backgroundColor: "#2c3252",
+  backButton: {
     color: "#fff",
     textDecoration: "none",
-    fontSize: "13px",
+    fontSize: "12px",
     fontWeight: "bold",
+    backgroundColor: "#2b345e",
     padding: "6px 10px",
     borderRadius: "6px",
-    border: "1px solid #fff",
+    border: "1px solid #8fa1d9",
+    whiteSpace: "nowrap" as const,
   },
-  headerTitle: {
-    fontSize: "17px",
+  title: {
+    fontSize: "15px",
     fontWeight: "bold",
-    color: "#5ce1e6",
+    color: "#ffe066",
+    whiteSpace: "nowrap" as const,
   },
-  materialBadge: {
+  currencyGroup: {
     display: "flex",
     alignItems: "center",
     gap: "4px",
-    backgroundColor: "rgba(0, 210, 255, 0.15)",
-    border: "1px solid #5ce1e6",
-    borderRadius: "20px",
-    padding: "4px 10px",
-    fontSize: "14px",
-    color: "#9ef0ff",
+  },
+  badge: {
+    padding: "3px 8px",
+    borderRadius: "999px",
+    backgroundColor: "#0e1326",
+    border: "1px solid #4c5c96",
+    fontSize: "11px",
+    fontWeight: "bold",
+    whiteSpace: "nowrap" as const,
   },
   toast: {
-    position: "absolute" as const,
+    position: "fixed" as const,
     top: "64px",
     left: "50%",
     transform: "translateX(-50%)",
-    backgroundColor: "rgba(0,0,0,0.92)",
-    color: "#ffe066",
-    border: "1px solid #e6b800",
-    padding: "6px 14px",
-    borderRadius: "20px",
+    zIndex: 50,
+    padding: "7px 16px",
+    borderRadius: "999px",
+    backgroundColor: "#3b1822",
+    border: "1px solid #ff6b6b",
+    color: "#ffd6d6",
     fontSize: "12px",
     fontWeight: "bold",
-    zIndex: 50,
     whiteSpace: "nowrap" as const,
   },
-  selectedPanel: {
-    margin: "12px 14px 8px",
-    padding: "12px",
-    backgroundColor: "#1a1f38",
-    border: "2px solid #4c588a",
-    borderRadius: "12px",
-  },
-  selectedTop: {
-    display: "flex",
-    alignItems: "center",
-    gap: "12px",
-    marginBottom: "10px",
-  },
-  selectedSprite: {
-    width: "64px",
-    height: "64px",
-    objectFit: "contain" as const,
-    imageRendering: "pixelated" as const,
-    backgroundColor: "#111322",
-    borderRadius: "10px",
-    border: "1px solid #5ce1e6",
-    padding: "4px",
-  },
-  selectedMainInfo: {
-    flex: 1,
-  },
-  selectedRole: {
-    fontSize: "11px",
-    color: "#5ce1e6",
-    fontWeight: "bold",
-  },
-  selectedNameRow: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginBottom: "6px",
-  },
-  selectedName: {
-    fontSize: "18px",
-  },
-  selectedLevel: {
-    fontSize: "16px",
-    fontWeight: "bold",
-    color: "#ffe066",
-  },
-  miniExpTrack: {
-    width: "100%",
-    height: "10px",
-    backgroundColor: "#0b0d17",
-    borderRadius: "6px",
-    overflow: "hidden",
-    border: "1px solid #555",
-  },
-  miniExpFill: {
-    height: "100%",
-    background: "linear-gradient(90deg, #58d68d, #d4ff72)",
-  },
-  miniExpText: {
-    fontSize: "11px",
-    color: "#ccc",
-    marginTop: "3px",
-    textAlign: "right" as const,
-  },
-  selectedStatsGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(4, 1fr)",
-    gap: "6px",
-  },
-  statChip: {
+  content: {
+    padding: "14px",
     display: "flex",
     flexDirection: "column" as const,
+    gap: "14px",
+  },
+  emptyBox: {
+    textAlign: "center" as const,
+    padding: "40px 16px",
+    color: "#aab2d1",
+    fontSize: "13px",
+  },
+  detailCard: {
+    backgroundColor: "#181f3b",
+    border: "2px solid #4c5c96",
+    borderRadius: "14px",
+    padding: "14px",
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "12px",
+  },
+  heroRow: {
+    display: "flex",
     alignItems: "center",
-    backgroundColor: "#111322",
-    padding: "6px 4px",
-    borderRadius: "8px",
+    gap: "14px",
+  },
+  heroSprite: {
+    width: "76px",
+    height: "76px",
+    objectFit: "contain" as const,
+    imageRendering: "pixelated" as const,
+    backgroundColor: "#101529",
+    borderRadius: "12px",
+    border: "1px solid #3c497a",
+    padding: "6px",
+  },
+  heroMeta: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "4px",
+  },
+  heroName: {
+    margin: 0,
+    fontSize: "18px",
+    color: "#fff",
+  },
+  levelDiff: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    fontSize: "15px",
+    fontWeight: "bold",
+  },
+  arrow: {
+    color: "#94a3b8",
     fontSize: "12px",
+  },
+  nextLevelText: {
+    color: "#7cf6a3",
+  },
+  awakeningText: {
+    fontSize: "11px",
+    color: "#9ef0ff",
+  },
+  statGrid: {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: "8px",
+  },
+  statBox: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "8px 10px",
+    borderRadius: "8px",
+    backgroundColor: "#101529",
+    border: "1px solid #2b345e",
+    fontSize: "12px",
+  },
+  statLabel: {
+    color: "#cbd5e1",
+  },
+  statUp: {
+    color: "#7cf6a3",
+  },
+  costRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    padding: "8px 10px",
+    borderRadius: "8px",
+    backgroundColor: "#101529",
+    fontSize: "12px",
+  },
+  enhanceBtn: {
+    width: "100%",
+    padding: "13px",
+    borderRadius: "10px",
+    border: "2px solid #fff",
+    background: "linear-gradient(180deg, #ffe066 0%, #f59e0b 100%)",
+    color: "#111",
+    fontSize: "15px",
+    fontWeight: "bold",
   },
   rosterSection: {
-    flex: 1,
-    padding: "6px 14px",
-    overflowY: "auto" as const,
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "8px",
   },
-  sectionLabel: {
-    fontSize: "12px",
-    fontWeight: "bold",
-    color: "#ccc",
-    marginBottom: "8px",
+  rosterTitle: {
+    margin: 0,
+    fontSize: "13px",
+    color: "#ffe066",
   },
   rosterGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(4, 1fr)",
+    gridTemplateColumns: "repeat(3, 1fr)",
     gap: "8px",
   },
-  charCard: {
-    position: "relative" as const,
+  rosterCard: {
     display: "flex",
     flexDirection: "column" as const,
     alignItems: "center",
-    padding: "8px 4px",
-    border: "2px solid #4c588a",
-    borderRadius: "8px",
+    gap: "3px",
+    padding: "10px 6px",
+    borderRadius: "10px",
+    border: "2px solid #3c497a",
     color: "#fff",
     cursor: "pointer",
   },
-  cardLevelBadge: {
-    alignSelf: "flex-start",
-    fontSize: "9px",
-    fontWeight: "bold",
-    color: "#ffe066",
-    backgroundColor: "rgba(0,0,0,0.65)",
-    padding: "1px 4px",
-    borderRadius: "4px",
-    marginBottom: "2px",
-  },
-  cardSprite: {
+  rosterSprite: {
     width: "44px",
     height: "44px",
     objectFit: "contain" as const,
     imageRendering: "pixelated" as const,
   },
-  cardName: {
+  rosterName: {
+    fontSize: "11px",
+    fontWeight: "bold",
+  },
+  rosterLv: {
     fontSize: "10px",
-    fontWeight: "bold",
-    marginTop: "4px",
-    whiteSpace: "nowrap" as const,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    width: "100%",
-    textAlign: "center" as const,
-  },
-  footer: {
-    padding: "12px 16px 20px",
-    backgroundColor: "#1a1f38",
-    borderTop: "2px solid #4c588a",
-    display: "flex",
-    flexDirection: "column" as const,
-    gap: "10px",
-  },
-  materialControlRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  materialLabel: {
-    fontSize: "13px",
     color: "#9ef0ff",
-  },
-  countButtons: {
-    display: "flex",
-    gap: "6px",
-  },
-  countBtn: {
-    width: "32px",
-    height: "28px",
-    borderRadius: "6px",
-    border: "1px solid #fff",
-    backgroundColor: "#2c3252",
-    color: "#fff",
-    fontSize: "16px",
-    fontWeight: "bold",
-    cursor: "pointer",
-  },
-  maxBtn: {
-    height: "28px",
-    padding: "0 8px",
-    borderRadius: "6px",
-    border: "1px solid #5ce1e6",
-    backgroundColor: "#1b4965",
-    color: "#9ef0ff",
-    fontSize: "11px",
-    fontWeight: "bold",
-    cursor: "pointer",
-  },
-  enhanceButton: {
-    width: "100%",
-    padding: "14px",
-    borderRadius: "10px",
-    border: "2px solid #fff",
-    background: "linear-gradient(135deg, #0072ff 0%, #00c6ff 100%)",
-    color: "#fff",
-    fontSize: "16px",
-    fontWeight: "bold",
-    cursor: "pointer",
-    boxShadow: "0 4px 14px rgba(0, 198, 255, 0.4)",
-  },
-  // レベルアップ演出画面用スタイル
-  resultPage: {
-    position: "relative" as const,
-    display: "flex",
-    flexDirection: "column" as const,
-    alignItems: "center",
-    width: "100%",
-    maxWidth: "420px",
-    minHeight: "100vh",
-    margin: "0 auto",
-    padding: "20px 18px 24px",
-    boxSizing: "border-box" as const,
-    overflow: "hidden",
-    color: "#fff",
-    background:
-      "radial-gradient(circle at 50% 0%, rgba(255,215,0,0.16), transparent 38%), #0b0b16",
-    boxShadow: "0 0 40px rgba(0,0,0,0.8)",
-  },
-  expTitle: {
-    color: "#ffe28a",
-    fontSize: "24px",
-    fontWeight: 900,
-    letterSpacing: "0.15em",
-    textShadow: "0 0 14px rgba(255,215,0,0.55)",
-  },
-  resultHero: {
-    height: "140px",
-    marginTop: "10px",
-    objectFit: "contain" as const,
-    imageRendering: "pixelated" as const,
-    filter: "drop-shadow(0 8px 8px rgba(0,0,0,0.55))",
-  },
-  resultCharName: {
-    marginTop: "4px",
-    fontSize: "16px",
-    color: "#9ef0ff",
-    fontWeight: "bold",
-  },
-  levelLabel: { marginTop: "2px", fontSize: "24px", fontWeight: "bold" },
-  earnedExp: {
-    margin: "8px 0",
-    color: "#7cf6a3",
-    fontSize: "18px",
-    fontWeight: "bold",
-  },
-  expTrack: {
-    width: "100%",
-    height: "18px",
-    overflow: "hidden",
-    border: "2px solid #fff",
-    borderRadius: "10px",
-    backgroundColor: "#242438",
-    boxShadow: "0 0 10px rgba(255,255,255,0.18)",
-  },
-  expFill: {
-    height: "100%",
-    borderRadius: "8px",
-    background: "linear-gradient(90deg, #58d68d, #d4ff72)",
-    boxShadow: "0 0 12px rgba(124,246,163,0.8)",
-  },
-  expValue: { marginTop: "5px", color: "#d9d9e7", fontSize: "12px" },
-  levelUpBanner: {
-    position: "absolute" as const,
-    top: "34%",
-    zIndex: 10,
-    padding: "15px 26px",
-    color: "#fff9c4",
-    background:
-      "linear-gradient(90deg, transparent, rgba(255,174,0,0.9), transparent)",
-    fontSize: "34px",
-    fontWeight: 900,
-    letterSpacing: "0.08em",
-    textShadow: "0 0 18px #fff, 0 0 28px #ffb300",
-    animation: "level-up-pop 0.8s ease-out",
-  },
-  statPanel: {
-    width: "100%",
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "8px",
-    marginTop: "16px",
-  },
-  statRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    padding: "10px",
-    borderRadius: "8px",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    fontWeight: "bold",
-  },
-  increase: { color: "#7cf6a3", marginLeft: "5px" },
-  skillCard: {
-    display: "flex",
-    flexDirection: "column" as const,
-    alignItems: "center",
-    width: "78%",
-    marginTop: "16px",
-    padding: "12px 16px",
-    border: "2px solid #ffbe55",
-    borderRadius: "13px",
-    background:
-      "linear-gradient(145deg, rgba(102,30,25,0.95), rgba(35,18,35,0.98))",
-    boxShadow: "0 0 20px rgba(255,116,66,0.35)",
-  },
-  newMagic: {
-    color: "#ffe28a",
-    fontSize: "11px",
-    fontWeight: "bold",
-    letterSpacing: "0.2em",
-  },
-  fireIcon: { fontSize: "34px", lineHeight: 1.2 },
-  skillName: { fontSize: "21px" },
-  skillDescription: { marginTop: "3px", color: "#f1c9bd", fontSize: "12px" },
-  tapHint: {
-    minHeight: "20px",
-    marginTop: "auto",
-    paddingTop: "16px",
-    color: "#d2d2df",
-    fontSize: "13px",
-    animation: "tap-pulse 1.6s ease-in-out infinite",
   },
 };

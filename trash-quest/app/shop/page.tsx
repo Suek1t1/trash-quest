@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { ITEMS, type ItemId } from "@/lib/game";
 import { buyItem, savePlayer } from "@/lib/player";
+import { useGameData, type ItemMaster } from "@/lib/use-game-data";
 import { usePlayer } from "@/lib/use-player";
 
 // 画面は横向き前提。アイテムカードは 2列×3行 を一度に表示し、4個目以降の行は縦スクロール
@@ -15,21 +15,22 @@ const VISIBLE_ROWS = 3;
 
 export default function ShopPage() {
   const player = usePlayer();
+  const { data: gameData, loading } = useGameData();
   const [notice, setNotice] = useState("旅商人がアイテムを販売している。");
 
   // 購入確認ダイアログの対象アイテム（null のときは非表示）
-  const [pendingId, setPendingId] = useState<ItemId | null>(null);
+  const [pendingItem, setPendingItem] = useState<ItemMaster | null>(null);
 
-  const purchase = (itemId: ItemId) => {
-    const nextPlayer = buyItem(player, itemId, ITEMS[itemId].price);
-    setPendingId(null);
+  const items = gameData?.itemList ?? [];
+
+  const purchase = (item: ItemMaster) => {
+    const nextPlayer = buyItem(player, item.item_id, item.price);
+    setPendingItem(null);
     if (!nextPlayer) return;
 
     savePlayer(nextPlayer);
-    setNotice(`${ITEMS[itemId].name}を購入した！`);
+    setNotice(`${item.name}を購入した！`);
   };
-
-  const pendingItem = pendingId ? ITEMS[pendingId] : null;
 
   return (
     <main style={styles.container}>
@@ -45,41 +46,46 @@ export default function ShopPage() {
 
       {/* ④ アイテムカード（2列×3行、はみ出す分はスクロール） */}
       <section style={styles.itemGrid}>
-        {Object.entries(ITEMS).map(([id, item]) => {
-          const itemId = id as ItemId;
-          const canBuy = player.gold >= item.price;
+        {loading ? (
+          <p style={styles.loadingText}>商品を読み込み中...</p>
+        ) : (
+          items.map((item) => {
+            const canBuy = player.gold >= item.price;
 
-          return (
-            <article key={itemId} style={styles.itemCard}>
-              <img src={item.image} alt="" style={styles.itemImage} />
-              <div style={styles.itemDetails}>
-                <div style={styles.itemNameRow}>
-                  <strong style={styles.itemName}>{item.name}</strong>
-                  <span style={styles.owned}>所持 ×{player.inventory[itemId]}</span>
+            return (
+              <article key={item.item_id} style={styles.itemCard}>
+                <img src={item.image_url} alt="" style={styles.itemImage} />
+                <div style={styles.itemDetails}>
+                  <div style={styles.itemNameRow}>
+                    <strong style={styles.itemName}>{item.name}</strong>
+                    <span style={styles.owned}>
+                      所持 ×{player.inventory[item.item_id] ?? 0}
+                    </span>
+                  </div>
+                  <p style={styles.description}>{item.description}</p>
+                  {/* ⑤ 購入ボタン（価格表示） */}
+                  <button
+                    type="button"
+                    style={{
+                      ...styles.buyButton,
+                      opacity: canBuy ? 1 : 0.46,
+                    }}
+                    disabled={!canBuy}
+                    onClick={() => setPendingItem(item)}
+                    aria-label={`${item.name}を${item.price}ゴールドで購入`}
+                  >
+                    {canBuy ? `購入　${item.price}G` : `${item.price}G（不足）`}
+                  </button>
                 </div>
-                <p style={styles.description}>{item.description}</p>
-                {/* ⑤ 購入ボタン（価格表示） */}
-                <button
-                  type="button"
-                  style={{
-                    ...styles.buyButton,
-                    opacity: canBuy ? 1 : 0.46,
-                  }}
-                  disabled={!canBuy}
-                  onClick={() => setPendingId(itemId)}
-                  aria-label={`${item.name}を${item.price}ゴールドで購入`}
-                >
-                  {canBuy ? `購入　${item.price}G` : `${item.price}G（不足）`}
-                </button>
-              </div>
-            </article>
-          );
-        })}
+              </article>
+            );
+          })
+        )}
       </section>
 
       {/* 購入確認ダイアログ */}
-      {pendingId && pendingItem && (
-        <div style={styles.overlay} onClick={() => setPendingId(null)}>
+      {pendingItem && (
+        <div style={styles.overlay} onClick={() => setPendingItem(null)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -87,7 +93,7 @@ export default function ShopPage() {
             style={styles.dialog}
             onClick={(event) => event.stopPropagation()}
           >
-            <img src={pendingItem.image} alt="" style={styles.dialogImage} />
+            <img src={pendingItem.image_url} alt="" style={styles.dialogImage} />
             <div style={styles.dialogBody}>
               <strong style={styles.dialogName}>{pendingItem.name}</strong>
               <p style={styles.dialogDescription}>{pendingItem.description}</p>
@@ -99,10 +105,10 @@ export default function ShopPage() {
                 <span style={styles.priceNote}>（-{pendingItem.price}G）</span>
               </div>
               <div style={styles.dialogButtons}>
-                <button type="button" style={styles.cancelButton} onClick={() => setPendingId(null)}>
+                <button type="button" style={styles.cancelButton} onClick={() => setPendingItem(null)}>
                   やめる
                 </button>
-                <button type="button" style={styles.confirmButton} onClick={() => purchase(pendingId)}>
+                <button type="button" style={styles.confirmButton} onClick={() => purchase(pendingItem)}>
                   購入する
                 </button>
               </div>
@@ -183,6 +189,13 @@ const styles = {
     gap: `${GRID_GAP}px 24px`,
     overflowY: "auto" as const,
     scrollSnapType: "y proximity" as const,
+  },
+  loadingText: {
+    gridColumn: "1 / -1",
+    textAlign: "center" as const,
+    color: "#d2d8e2",
+    fontSize: "13px",
+    padding: "24px 0",
   },
   itemCard: {
     display: "grid",

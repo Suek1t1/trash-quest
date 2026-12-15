@@ -2,12 +2,20 @@
 
 import { useEffect, useState } from "react";
 
-import { SKILLS, SKILL_IDS } from "@/lib/game";
-import type { PlayerState, QuestReward } from "@/lib/player";
-import { resultWait } from "./wait";
+import { getCharacterStats } from "@/lib/player";
+import { useGameData } from "@/lib/use-game-data";
 
 type ExpStage = "leveling" | "stats" | "skill" | "done";
-export type LevelResult = QuestReward & { previousPlayer: PlayerState };
+export type CharacterStatsSnapshot = ReturnType<typeof getCharacterStats>;
+
+export type LevelResult = {
+  beforeStats: CharacterStatsSnapshot;
+  afterStats: CharacterStatsSnapshot;
+  earnedExp?: number;
+};
+
+const resultWait = (milliseconds: number) =>
+  new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
 
 // レベルアップ演出(経験値ゲージ → ステータス上昇 → 新しい魔法)
 export default function LevelUpResult({
@@ -17,23 +25,22 @@ export default function LevelUpResult({
   result: LevelResult;
   onComplete: () => void;
 }) {
-  const { previousPlayer, player, earnedExp } = result;
-  const levelsGained = Math.max(0, player.level - previousPlayer.level);
-  const unlockedSkills = player.unlockedSkills.filter(
-    (id) => !previousPlayer.unlockedSkills.includes(id),
+  const { data: gameData } = useGameData();
+  const { beforeStats, afterStats, earnedExp = 100 } = result;
+  const levelsGained = Math.max(1, afterStats.level - beforeStats.level);
+  const unlockedSkills = (afterStats.skills ?? []).filter(
+    (id) => !(beforeStats.skills ?? []).includes(id),
   );
 
+  const initialExpToNext = 100;
   const [stage, setStage] = useState<ExpStage>("leveling");
-  const [displayLevel, setDisplayLevel] = useState(previousPlayer.level);
-  const [displayExp, setDisplayExp] = useState(previousPlayer.exp);
-  const [displayExpToNext, setDisplayExpToNext] = useState(
-    previousPlayer.expToNext,
-  );
-  const [gaugeWidth, setGaugeWidth] = useState(
-    (previousPlayer.exp / previousPlayer.expToNext) * 100,
-  );
+  const [displayLevel, setDisplayLevel] = useState(beforeStats.level);
+  const [displayExp, setDisplayExp] = useState(0);
+  const [displayExpToNext, setDisplayExpToNext] = useState(initialExpToNext);
+  const [gaugeWidth, setGaugeWidth] = useState(0);
   const [gaugeTransition, setGaugeTransition] = useState("none");
   const [levelBanner, setLevelBanner] = useState<number | null>(null);
+
   const stageOrder: ExpStage[] = ["leveling", "stats", "skill", "done"];
   const atLeast = (target: ExpStage) =>
     stageOrder.indexOf(stage) >= stageOrder.indexOf(target);
@@ -45,8 +52,8 @@ export default function LevelUpResult({
       const fast = levelsGained > 3;
       const fillDuration = fast ? 190 : 800;
       const resetDuration = fast ? 55 : 180;
-      let level = previousPlayer.level;
-      let expToNext = previousPlayer.expToNext;
+      let level = beforeStats.level;
+      let expToNext = initialExpToNext;
 
       await resultWait(180);
       for (let index = 0; index < levelsGained; index += 1) {
@@ -73,9 +80,9 @@ export default function LevelUpResult({
       setLevelBanner(null);
       setGaugeTransition(`width ${finalFillDuration}ms ease-out`);
       await resultWait(20);
-      setDisplayExp(player.exp);
-      setDisplayExpToNext(player.expToNext);
-      setGaugeWidth((player.exp / player.expToNext) * 100);
+      setDisplayExp(0);
+      setDisplayExpToNext(expToNext);
+      setGaugeWidth(0);
       await resultWait(finalFillDuration + 180);
       if (cancelled) return;
 
@@ -94,20 +101,13 @@ export default function LevelUpResult({
     return () => {
       cancelled = true;
     };
-  }, [
-    levelsGained,
-    player.exp,
-    player.expToNext,
-    previousPlayer.expToNext,
-    previousPlayer.level,
-    unlockedSkills,
-  ]);
+  }, [beforeStats.level, levelsGained, unlockedSkills.length]);
 
   const statRows = [
-    ["HP", previousPlayer.maxHp, player.maxHp - previousPlayer.maxHp],
-    ["MP", previousPlayer.maxMp, player.maxMp - previousPlayer.maxMp],
-    ["攻撃力", previousPlayer.attack, player.attack - previousPlayer.attack],
-    ["防御力", previousPlayer.defense, player.defense - previousPlayer.defense],
+    ["HP", beforeStats.maxHp, afterStats.maxHp - beforeStats.maxHp],
+    ["MP", beforeStats.maxMp, afterStats.maxMp - beforeStats.maxMp],
+    ["攻撃力", beforeStats.attack, afterStats.attack - beforeStats.attack],
+    ["防御力", beforeStats.defense, afterStats.defense - beforeStats.defense],
   ] as const;
 
   return (
@@ -122,10 +122,15 @@ export default function LevelUpResult({
       role={stage === "done" ? "button" : undefined}
       tabIndex={stage === "done" ? 0 : -1}
     >
-      <div style={styles.expTitle}>EXP RESULT</div>
-      <img src="/img/hero.png" alt="勇者" style={styles.resultHero} />
+      <div style={styles.expTitle}>ENHANCE RESULT</div>
+      <img
+        src={afterStats.image || "/img/hero.png"}
+        alt={afterStats.name}
+        style={styles.resultHero}
+      />
+      <div style={styles.charName}>{afterStats.name}</div>
       <div style={styles.levelLabel}>LV {displayLevel}</div>
-      <div style={styles.earnedExp}>獲得EXP +{earnedExp}</div>
+      <div style={styles.earnedExp}>強化EXP +{earnedExp}</div>
 
       <div style={styles.expTrack}>
         <div
@@ -169,17 +174,34 @@ export default function LevelUpResult({
       )}
 
       {atLeast("skill") &&
-        SKILL_IDS.filter((id) => unlockedSkills.includes(id)).map((id) => (
-          <section key={id} style={styles.skillCard}>
-            <div style={styles.newMagic}>NEW MAGIC!</div>
-            <div style={styles.fireIcon}>{SKILLS[id].icon}</div>
-            <strong style={styles.skillName}>{SKILLS[id].name}</strong>
-            <span style={styles.skillDescription}>{SKILLS[id].description}</span>
-          </section>
-        ))}
+        unlockedSkills.map((id) => {
+          const skill = gameData?.skills[id] as
+            | {
+                name?: string;
+                icon?: string;
+                description?: string;
+                mp_cost?: number;
+                power?: number;
+              }
+            | undefined;
+
+          return (
+            <section key={id} style={styles.skillCard}>
+              <div style={styles.newMagic}>NEW MAGIC!</div>
+              <div style={styles.fireIcon}>{skill?.icon ?? "✨"}</div>
+              <strong style={styles.skillName}>{skill?.name ?? id}</strong>
+              <span style={styles.skillDescription}>
+                {skill?.description ??
+                  (skill
+                    ? `消費MP ${skill.mp_cost ?? 10} / 威力 ${skill.power ?? 40}`
+                    : "新しいスキルを習得した！")}
+              </span>
+            </section>
+          );
+        })}
 
       <div style={styles.tapHint}>
-        {stage === "done" ? "画面をタップしてホームへ" : "報酬を確認中…"}
+        {stage === "done" ? "画面をタップして強化画面へ戻る" : "強化結果を確認中…"}
       </div>
     </main>
   );
@@ -222,9 +244,16 @@ const styles = {
     height: "150px",
     marginTop: "10px",
     objectFit: "contain" as const,
+    imageRendering: "pixelated" as const,
     filter: "drop-shadow(0 8px 8px rgba(0,0,0,0.55))",
   },
-  levelLabel: { marginTop: "-4px", fontSize: "24px", fontWeight: "bold" },
+  charName: {
+    marginTop: "4px",
+    fontSize: "14px",
+    fontWeight: "bold",
+    color: "#ffe28a",
+  },
+  levelLabel: { marginTop: "2px", fontSize: "24px", fontWeight: "bold" },
   earnedExp: {
     margin: "10px 0",
     color: "#7cf6a3",
