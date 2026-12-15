@@ -7,9 +7,19 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --env-file-if-exists=.env.local --import tsx --test lib/character.test.ts lib/battle.test.ts"
+    "test": "node --import tsx --import ./lib/test-env.mjs --test lib/character.test.ts lib/battle.test.ts lib/admin/*.test.ts supabase/tests/local-stack.test.mjs",
+    "test:admin-integration": "node --test supabase/tests/admin-api.test.mjs",
+    "local:doctor": "node supabase/local.mjs doctor",
+    "local:start": "node supabase/local.mjs start",
+    "local:stop": "node supabase/local.mjs stop",
+    "local:setup": "node supabase/local.mjs setup",
+    "local:audit": "node supabase/local.mjs audit",
+    "local:dev": "node supabase/local.mjs dev",
+    "local:build": "node supabase/local.mjs build",
+    "local:test": "node supabase/local.mjs test"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "next": "16.3.5",
     "react": "19.2.8",

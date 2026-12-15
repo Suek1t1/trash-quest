@@ -1,0 +1,44 @@
+[tools]
+node = "24.10.0"
+supabase = "3.6.0"
+
+[task_config]
+dir = "{{ config_root }}/trash-quest"
+
+[tasks.setup]
+description = "npm の依存関係とローカル Supabase をセットアップ"
+run = ["npm ci", "npm run local:setup"]
+
+[tasks.dev]
+description = "ローカル Supabase と Next.js を起動"
+run = ["npm run local:start", "npm run local:dev"]
+
+[tasks.stop]
+description = "データを保持してローカル Supabase を停止"
+run = "npm run local:stop"
+
+[tasks.check]
+description = "単体テスト・権限監査・結合テスト・ビルドを順に実行"
+run = [
+  "npm test",
+  "npm run local:setup",
+  "npm run local:audit",
+  "npm run local:test",
+  "npm run local:build",
+]
+
+[tasks.test]
+description = "単体テストを実行"
+run = "npm test"
+
+[tasks."test:integration"]
+description = "ローカル DB をセットアップして結合テストを実行"
+run = ["npm run local:setup", "npm run local:test"]
+
+[tasks."db:setup"]
+description = "ローカル DB に未適用の Migration と不足分の seed を適用"
+run = "npm run local:setup"
+
+[tasks.doctor]
+description = "ローカル開発環境を診断"
+run = "npm run local:doctor"
