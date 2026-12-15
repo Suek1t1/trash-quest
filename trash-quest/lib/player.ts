@@ -108,89 +108,33 @@ export function loadPlayer(): PlayerState {
   }
 }
 
-export async function syncPlayerFromDb(): Promise<PlayerState> {
-  const playerId = await getCurrentUserId();
-  const gameData = await fetchGameData();
-
-  const { data: playerRow, error: playerFetchError } = await supabase
+async function fetchPlayerRow(playerId: string) {
+  const { data, error } = await supabase
     .from("players")
-    .select("*")
+    .select("player_name, player_level, player_exp, favorite_player_character_id")
     .eq("player_id", playerId)
     .maybeSingle();
+  throwIfError(error, "プレイヤー情報の取得に失敗しました");
+  return data;
+}
 
-  // 取得エラー時は新規初期化へ進まず例外を投げる
-  throwIfError(playerFetchError, "プレイヤー情報の取得に失敗しました");
+export async function syncPlayerFromDb(): Promise<PlayerState> {
+  const playerId = await getCurrentUserId();
+  let playerRow = await fetchPlayerRow(playerId);
 
-  // players にデータが存在しない場合のみ初期レコードを自動作成する。
   if (!playerRow) {
-    const starterChar = gameData.characterList[0];
-    const starterCharId = starterChar?.character_id;
-    const starterRowId = crypto.randomUUID();
-
-    const { error: insertPlayerError } = await supabase.from("players").insert({
-      player_id: playerId,
-      player_name: INITIAL_PLAYER.playerName,
-      player_level: 1,
-      player_exp: 0,
+    const gameData = await fetchGameData();
+    const { error } = await supabase.rpc("initialize_player", {
+      p_player_id: playerId,
+      p_starter_character_id: gameData.characterList[0]?.character_id ?? null,
     });
-    throwIfError(insertPlayerError, "初期プレイヤーの作成に失敗しました");
+    throwIfError(error, "初期プレイヤーの作成に失敗しました");
 
-    const [walletInsertRes, statsInsertRes, charInsertRes] = await Promise.all([
-      supabase.from("player_wallets").insert({
-        player_id: playerId,
-        gold: 500,
-        enhance_materials: 5,
-      }),
-      supabase.from("player_stats").insert({
-        player_id: playerId,
-        highest_floor: 1,
-        total_cleanups: 0,
-        total_trash_collected: 0,
-        total_gacha_pulls: 0,
-        total_enhancements: 0,
-      }),
-      starterCharId
-        ? supabase.from("player_characters").insert({
-            id: starterRowId,
-            player_id: playerId,
-            character_id: starterCharId,
-            count: 1,
-            level: 1,
-            exp: 0,
-            party_slot: 1,
-          })
-        : Promise.resolve({ error: null }),
-    ]);
-
-    throwIfError(walletInsertRes.error, "初期ウォレットの作成に失敗しました");
-    throwIfError(statsInsertRes.error, "初期統計情報の作成に失敗しました");
-    throwIfError(charInsertRes.error, "初期キャラクターの作成に失敗しました");
-
-    if (starterCharId) {
-      const { error: favUpdateError } = await supabase
-        .from("players")
-        .update({ favorite_player_character_id: starterRowId })
-        .eq("player_id", playerId);
-      throwIfError(favUpdateError, "お気に入りキャラの初期設定に失敗しました");
+    // 自分の作成結果と、先行リクエストの作成結果を同じ経路で読み込む。
+    playerRow = await fetchPlayerRow(playerId);
+    if (!playerRow) {
+      throw new Error("初期プレイヤーを取得できませんでした");
     }
-
-    const initialState: PlayerState = {
-      ...INITIAL_PLAYER,
-      favoritePlayerCharacterId: starterCharId ? starterRowId : null,
-      ownedCharacterIds: starterCharId ? [starterCharId] : [],
-      partyIds: starterCharId ? [starterCharId] : [],
-      characterLevels: starterCharId ? { [starterCharId]: 1 } : {},
-      characterExps: starterCharId ? { [starterCharId]: 0 } : {},
-      characterCounts: starterCharId ? { [starterCharId]: 1 } : {},
-      characterRowIds: starterCharId ? { [starterCharId]: starterRowId } : {},
-    };
-
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(initialState));
-      window.localStorage.removeItem(PENDING_SYNC_KEY);
-      window.dispatchEvent(new Event(PLAYER_UPDATED_EVENT));
-    }
-    return initialState;
   }
 
   // 既存プレイヤーデータを5テーブルから並列取得

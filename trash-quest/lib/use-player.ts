@@ -14,7 +14,6 @@ export function usePlayer(): PlayerState {
 
   useEffect(() => {
     setPlayer(loadPlayer());
-    void syncPlayerFromDb().then((synced) => setPlayer(synced));
 
     const handleUpdate = () => {
       setPlayer(loadPlayer());
@@ -22,6 +21,9 @@ export function usePlayer(): PlayerState {
 
     window.addEventListener(PLAYER_UPDATED_EVENT, handleUpdate);
     window.addEventListener("storage", handleUpdate);
+    void syncPlayerFromDb().catch((error) => {
+      console.error("[usePlayer] プレイヤーの読み込みに失敗しました:", error);
+    });
     return () => {
       window.removeEventListener(PLAYER_UPDATED_EVENT, handleUpdate);
       window.removeEventListener("storage", handleUpdate);
