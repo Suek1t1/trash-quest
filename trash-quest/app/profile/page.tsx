@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   getCharacterStats,
@@ -36,7 +36,8 @@ export default function ProfilePage() {
   const nameInput = nameDraft ?? player.playerName;
   const [savedNotice, setSavedNotice] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const nameInputRef = useRef<HTMLInputElement>(null);
+  // ✎ボタンを押した間だけ名前変更フォームを表示する
+  const [editingName, setEditingName] = useState(false);
 
   const rankPct = Math.min(
     100,
@@ -66,6 +67,7 @@ export default function ProfilePage() {
     const updated = updatePlayerName(player, nameInput);
     savePlayer(updated);
     setNameDraft(null);
+    setEditingName(false);
     showNotice("プレイヤー名を保存しました");
   };
 
@@ -129,7 +131,12 @@ export default function ProfilePage() {
               type="button"
               style={styles.pencilButton}
               aria-label="名前を編集する"
-              onClick={() => nameInputRef.current?.focus()}
+              aria-expanded={editingName}
+              onClick={() => {
+                // 閉じるときは未保存の入力を破棄する
+                setNameDraft(null);
+                setEditingName((open) => !open);
+              }}
             >
               ✎
             </button>
@@ -149,21 +156,23 @@ export default function ProfilePage() {
             Rank EXP {player.playerExp} / {player.playerExpToNext}
           </div>
 
-          <form onSubmit={handleSaveName} style={styles.nameForm}>
-            <input
-              ref={nameInputRef}
-              type="text"
-              value={nameInput}
-              maxLength={12}
-              onChange={(e) => setNameDraft(e.target.value)}
-              placeholder="プレイヤー名（最大12文字）"
-              aria-label="プレイヤー名"
-              style={styles.input}
-            />
-            <button type="submit" style={styles.saveButton}>
-              名前変更
-            </button>
-          </form>
+          {editingName && (
+            <form onSubmit={handleSaveName} style={styles.nameForm}>
+              <input
+                autoFocus
+                type="text"
+                value={nameInput}
+                maxLength={12}
+                onChange={(e) => setNameDraft(e.target.value)}
+                placeholder="プレイヤー名（最大12文字）"
+                aria-label="プレイヤー名"
+                style={styles.input}
+              />
+              <button type="submit" style={styles.saveButton}>
+                名前変更
+              </button>
+            </form>
+          )}
 
           <h2 style={styles.sectionTitle}>プレイ記録</h2>
           <div style={styles.statsGrid}>
