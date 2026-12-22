@@ -1,0 +1,10 @@
+[
+  { "id": "bottle", "label_ja": "ペットボトル", "prompt": "a plastic bottle", "level": 1 },
+  { "id": "cup", "label_ja": "コップ・マグ", "prompt": "a cup or mug", "level": 1 },
+  { "id": "paper", "label_ja": "紙・ティッシュ", "prompt": "a piece of paper or tissue", "level": 1 },
+  { "id": "plastic_bag", "label_ja": "袋・ジップ袋", "prompt": "a plastic bag or ziplock pouch", "level": 1 },
+  { "id": "card", "label_ja": "カード・チラシ", "prompt": "a printed card or coupon", "level": 1 },
+  { "id": "cable", "label_ja": "ケーブル類", "prompt": "a charging cable or cord", "level": 2 },
+  { "id": "book", "label_ja": "本・ノート", "prompt": "a book or notebook", "level": 2 },
+  { "id": "clothes", "label_ja": "衣類", "prompt": "clothes or a shirt", "level": 3 }
+]

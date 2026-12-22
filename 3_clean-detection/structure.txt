@@ -1,0 +1,14 @@
+trash-detector-py/
+├── pyproject.toml
+├── labels.json
+├── outputs/
+│   ├── crops/
+│   ├── heatmap.png
+│   └── annotated_before.png
+└── src/
+    └── trash_detector/
+        ├── __init__.py
+        ├── types.py
+        ├── image_diff.py
+        ├── detector.py
+        └── cli.py

@@ -1,0 +1,1 @@
+"""Offline zero-shot trash cleanup detection package."""
