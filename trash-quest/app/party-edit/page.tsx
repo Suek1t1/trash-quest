@@ -70,28 +70,33 @@ export default function PartyEditPage() {
     : null;
 
   return (
-    <div style={styles.container}>
+    <div className="party-edit-page" style={styles.container}>
       {/* 上部ヘッダー */}
-      <div style={styles.header}>
-        <Link href="/home" style={styles.homeButton}>
+      <div className="party-edit-header" style={styles.header}>
+        <Link href="/home" className="party-edit-home" style={styles.homeButton}>
           🏠 ホーム
         </Link>
-        <div style={styles.title}>パーティー編成</div>
+        <div className="party-edit-title" style={styles.title}>パーティー編成</div>
         <div style={{ width: "70px" }} />
       </div>
 
-      {toastMessage && <div style={styles.toast}>{toastMessage}</div>}
+      {toastMessage && (
+        <div className="party-edit-toast" style={styles.toast}>
+          {toastMessage}
+        </div>
+      )}
 
       {/* 上部エリア：現在のパーティー枠（4人分） */}
-      <div style={styles.currentPartySection}>
-        <div style={styles.sectionLabel}>
+      <div className="party-edit-current" style={styles.currentPartySection}>
+        <div className="party-edit-section-label" style={styles.sectionLabel}>
           編成中のパーティ ({draftPartyIds.length} / 4) 
-          <span style={styles.hintText}>※タップで外す</span>
+          <span className="party-edit-hint" style={styles.hintText}>※タップで外す</span>
         </div>
-        <div style={styles.slotsGrid}>
+        <div className="party-edit-slots" style={styles.slotsGrid}>
           {partySlots.map((member, index) => (
             <div
               key={index}
+              className={`party-edit-slot ${member ? "party-edit-slot-filled" : "party-edit-slot-empty"}`}
               style={member ? styles.slotFilled : styles.slotEmpty}
               onClick={() => member && toggleDraftMember(member.id)}
             >
@@ -101,6 +106,7 @@ export default function PartyEditPage() {
                   <img
                     src={member.image}
                     alt={member.name}
+                    className="party-edit-slot-image"
                     style={styles.slotImage}
                   />
                   <div style={styles.slotName}>{member.name}</div>
@@ -113,15 +119,15 @@ export default function PartyEditPage() {
         </div>
       </div>
 
-      <hr style={styles.divider} />
+      <hr className="party-edit-divider" style={styles.divider} />
 
       {/* 中部エリア：所持キャラクター一覧 */}
-      <div style={styles.rosterSection}>
-        <div style={styles.sectionLabel}>
+      <div className="party-edit-roster" style={styles.rosterSection}>
+        <div className="party-edit-section-label" style={styles.sectionLabel}>
           所持キャラクター 
-          <span style={styles.hintText}>※タップで編成 / 詳細で能力確認</span>
+          <span className="party-edit-hint" style={styles.hintText}>※タップで編成 / 詳細で能力確認</span>
         </div>
-        <div style={styles.rosterGrid}>
+        <div className="party-edit-roster-grid" style={styles.rosterGrid}>
           {player.ownedCharacterIds.map((id: string) => {
             const char = getCharacterStats(player, id, gameData);
             const isInParty = draftPartyIds.includes(id);
@@ -129,6 +135,7 @@ export default function PartyEditPage() {
             return (
               <div
                 key={id}
+                className="party-edit-card"
                 style={{
                   ...styles.rosterCard,
                   borderColor: isInParty ? "#e6b800" : "#533483",
@@ -139,10 +146,11 @@ export default function PartyEditPage() {
                 {isInParty && <div style={styles.inPartyBadge}>編成中</div>}
                 <div style={styles.rosterLevel}>LV {char.level}</div>
 
-                <div style={styles.spriteBox}>
+                <div className="party-edit-sprite-box" style={styles.spriteBox}>
                   <img
                     src={char.image}
                     alt={char.name}
+                    className="party-edit-roster-image"
                     style={styles.rosterImage}
                   />
                   <span style={styles.countBadge}>×{count}</span>
@@ -166,7 +174,7 @@ export default function PartyEditPage() {
       </div>
 
       {/* 下部固定フッター：保存ボタン */}
-      <div style={styles.footer}>
+      <div className="party-edit-footer" style={styles.footer}>
         <div style={styles.unsavedNotice}>
           {hasUnsavedChanges
             ? "● 未保存の変更があります"
@@ -174,6 +182,7 @@ export default function PartyEditPage() {
         </div>
         <button
           type="button"
+          className="party-edit-save-button"
           style={
             hasUnsavedChanges ? styles.saveButtonActive : styles.saveButtonSaved
           }

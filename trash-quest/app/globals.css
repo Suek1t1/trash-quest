@@ -586,3 +586,153 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .party-edit-page {
+    display: grid !important;
+    width: 100%;
+    max-width: none !important;
+    height: 100dvh !important;
+    min-height: 0;
+    grid-template-columns: minmax(190px, 30vw) minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr) 52px;
+    grid-template-areas:
+      "header header"
+      "party roster"
+      "footer footer";
+    overflow: hidden;
+  }
+
+  .party-edit-header {
+    grid-area: header;
+    min-height: 0;
+    padding: 4px 12px !important;
+  }
+
+  .party-edit-home {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+
+  .party-edit-title {
+    font-size: 15px !important;
+  }
+
+  .party-edit-current {
+    grid-area: party;
+    align-self: start;
+    min-width: 0;
+    padding: 8px 10px 0 !important;
+  }
+
+  .party-edit-section-label {
+    margin-bottom: 6px !important;
+    font-size: 12px !important;
+    line-height: 1.3;
+  }
+
+  .party-edit-hint {
+    margin-left: 4px;
+    font-size: 10px !important;
+  }
+
+  .party-edit-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .party-edit-slot,
+  .party-edit-slot-empty {
+    height: 66px !important;
+    min-height: 0;
+    padding: 4px 3px !important;
+  }
+
+  .party-edit-slot-image {
+    width: 34px !important;
+    height: 34px !important;
+    margin: 0 0 2px !important;
+  }
+
+  .party-edit-slot-filled .party-edit-slot-image {
+    flex: 0 0 auto;
+  }
+
+  .party-edit-divider {
+    display: none;
+  }
+
+  .party-edit-roster {
+    grid-area: roster;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px 10px !important;
+    border-left: 1px solid #533483;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .party-edit-roster-grid {
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)) !important;
+    align-content: start;
+    gap: 6px !important;
+  }
+
+  .party-edit-card {
+    min-width: 0;
+    padding: 5px 3px !important;
+  }
+
+  .party-edit-sprite-box,
+  .party-edit-roster-image {
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .party-edit-sprite-box {
+    margin-bottom: 2px !important;
+    flex: 0 0 auto;
+  }
+
+  .party-edit-card > button {
+    padding: 2px 6px !important;
+  }
+
+  .party-edit-footer {
+    grid-area: footer;
+    min-height: 0;
+    flex-direction: row !important;
+    justify-content: space-between;
+    gap: 10px !important;
+    padding: 5px 12px !important;
+  }
+
+  .party-edit-footer > div {
+    font-size: 11px !important;
+  }
+
+  .party-edit-save-button {
+    width: auto !important;
+    min-width: 150px;
+    padding: 7px 12px !important;
+    font-size: 13px !important;
+  }
+
+  .party-edit-toast {
+    top: 48px !important;
+  }
+
+  .party-edit-page > [style*="position: fixed"] {
+    padding: 8px;
+  }
+
+  .party-edit-page > [style*="position: fixed"] > div {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 12px !important;
+  }
+
+  .party-edit-page > [style*="position: fixed"] [style*="flex-direction: column"] {
+    flex-direction: row !important;
+  }
+}
